@@ -1,0 +1,90 @@
+# Testing
+
+## 1. The translated BASIC alone (py65)
+
+`tools/lynx/sim/sim.src` wraps `src/m6502.src` with memory mapped host I/O;
+`tools/lynx/simbasic.py` runs it on py65's 65C02 core. No Lynx hardware is
+involved, so this isolates translation problems.
+
+```bash
+pip install py65
+printf '45000\n\n\nPRINT 2+2\n10 PRINT "HI":GOTO 10\nRUN\n\003\n' > t.txt
+tools/lynx/sim/build-sim.sh -i t.txt              # translate, assemble sim.src, run
+tools/lynx/sim/build-sim.sh --interactive         # type at it (end with EOF)
+```
+
+The first three lines answer `MEMORY SIZE?`, `TERMINAL WIDTH?` (in the
+simulator nothing pre-answers them). Note that the harness delivers all
+input instantly, so a `^C` line is seen by `ISCNTC` before `RUN` executes
+its first statement.
+
+## 2. Gearlynx, headless, over MCP
+
+Gearlynx needs the Lynx boot ROM (512 bytes, md5
+`fcd403db69f54290b51035d82f835e7b`). Put it in the repository root as
+`LYNXBOOT.IMG` (git-ignored) or pass its path.
+
+```bash
+gearlynx --headless --mcp-http --portable &        # MCP server on http://127.0.0.1:7777/mcp
+python3 tools/lynx/glmcp.py boot build/basic.lnx   # load_bios, load_media, enable debug output, run
+sleep 10                                           # boot block hash + sign-on
+python3 tools/lynx/glmcp.py log                    # everything BASIC printed
+python3 tools/lynx/glmcp.py type '10 FOR I=1 TO 5\r20 PRINT I,I*I\r30 NEXT\rRUN\r'
+python3 tools/lynx/glmcp.py log
+python3 tools/lynx/glmcp.py screen lcd.png         # LCD console screenshot
+python3 tools/lynx/glmcp.py type '\x03'            # control-C (python escapes are not interpreted; use a script)
+python3 tools/lynx/glmcp.py call get_uart_status
+python3 tools/lynx/glmcp.py call read_memory '{"area":0,"offset":"00B0","size":16}'
+```
+
+`glmcp.py type` writes into the driver mailbox (`$02A0`/`$02F0`/`$02F1`) in
+chunks of 80 bytes and waits for BASIC to consume each chunk. The emulator
+must be running (not paused). For scripted sessions import `glmcp` from
+Python (see the test snippets in the git history) or use `glmcp.py session
+rom inputfile`.
+
+What was verified this way (Gearlynx 1.2.40):
+
+- `.lnx` boots through the real boot ROM and the Epyx boot block; `.o` boots directly
+- banner, auto-answered start-up dialogue, `43774 BYTES FREE`
+- `PRINT`, floating point, strings, `FOR/NEXT`, program entry, `RUN`, `LIST`,
+  `PEEK`, `GET`, lower case input converted to upper case
+- control-C → `BREAK IN 20`, `PRINT I`, `CONT`
+- serial receive path: characters written to `SERDAT` by the debugger are
+  looped back on the wire, received by the IRQ handler, buffered and
+  consumed by BASIC
+- transmit path: `get_uart_status` shows 9615 baud, `TXOPEN`, `PAREVEN`,
+  last transmitted byte, no errors
+
+### Interactive debugging
+
+Start Gearlynx with a GUI (`gearlynx build/basic.lnx`) — the symbol file
+`build/basic.sym` is picked up automatically, so the disassembler shows
+`OUTCH`, `SerPut`, `NEWSTT`, `FRMEVL`, … The Trace Logger window with
+*Debug Output* enabled shows BASIC's output; the UART window shows the
+serial traffic.
+
+Speed: this BASIC executes roughly 650 statements per second on the Lynx
+(`10 I=I+1:20 IF I<30000 THEN 10` ≈ 320 iterations/s), about twice a
+Commodore 64. Output is limited by the serial line (≈ 870 characters/s).
+
+## 3. Real hardware
+
+- ComLynx connector: data on one pin, open collector with pull-up to +5 V,
+  plus ground and +5 V. Use a ComLynx-to-TTL-serial adapter (the TTL `TX`
+  must be open collector / diode-isolated onto the data line, `RX` reads the
+  line) and a 5 V tolerant USB serial adapter.
+- Terminal: **9600 baud, 8 data bits, no parity, 1 stop bit**, no flow
+  control. Local echo *off* (the Lynx echoes). Send line ends as CR.
+  Backspace or DEL deletes a character; `@` deletes the line (BASIC's
+  convention).
+- Program entry: paste text line by line with a small delay (≥ 50 ms per
+  line) — BASIC tokenises each line before it can accept the next, and the
+  256 byte receive buffer covers short bursts only.
+- Everything typed while BASIC is *printing* will collide with the output
+  on the single wire.
+
+The LCD shows the same text as the terminal; if the terminal shows nothing
+but the LCD does, check the cable and baud rate. If nothing shows at all,
+the boot block check failed (title screen stays) or the cartridge is not
+recognised.

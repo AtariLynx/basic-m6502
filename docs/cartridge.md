@@ -1,0 +1,81 @@
+# Cartridge image, boot block and output formats
+
+## ROM layout (`src/basic.hsf`, `src/cartdefs.i`)
+
+HandyROM builds a 128 KB image (256 pages × 512 bytes) with a file
+directory after the 410 byte boot block:
+
+| Offset | Content |
+| --- | --- |
+| `$0000`–`$0199` | Boot block: 154 + 256 bytes, two RSA encrypted frames (zeros in `basic.rom`) |
+| `$019A`–`$01A9` | Directory: 2 entries × 8 bytes (`page, offset(2), flag, dest(2), size(2)`) |
+| `$01AA`– | File 0: title screen, 55 bytes, loaded to `$2400` |
+| `$01E1`– | File 1: driver + BASIC, 11306 bytes, loaded to `$0400`, which is also the entry point |
+
+The directory layout is the one from the SDK's `cartdefs.i`; `ROM_HEADER_SIZE`
+is 410 like the encryption kit's `cartdefs.i`. HandyROM reads
+`cartdefs.i` itself, so it must contain plain `.EQU`s only (it does not
+know `#IFNDEF`).
+
+File 0 is what the boot ROM shows while the boot block verifies the
+cartridge: 32 palette bytes and a sprite chain; `title.src` uses one 1-bpp
+sprite stretched to 160×102 to paint the screen dark blue. The boot block
+requires file 0 at or above `$2400` and file 1 at or above `$0400` (the
+boot screen is rendered at `$0400`–`$23FF` while the loader runs).
+
+## The Epyx boot block (`src/boot/boot.src`)
+
+The Mikey boot ROM reads the first bytes of the cartridge, RSA-decrypts them
+with the public key into `$0200`, and jumps there. Epyx's boot block then:
+
+1. loads file 0 and displays it with Suzy,
+2. builds a 256 byte S-box, hashes the cartridge contents (every 16th byte
+   block, all 256 pages) and compares the result with the 16 byte check
+   string embedded in the block — looping forever on mismatch,
+3. clears the palette, loads file 1 and jumps to its load address.
+
+`boot.src` is the original source from `AtariLynx/handy-encryption`
+(release 10-Apr-90), unmodified. It needs three generated includes:
+`romsize.i` (unused now, `ROMSIZE` comes from `cartdefs.i`), `romdir.i`
+(page/offset/dest/size of files 0 and 1) and `checkstring.src` (the hash).
+It assembles into two frames: `boot.bin` (`$0200`, 150 bytes, 3 RSA blocks)
+and `boot2.bin` (`$0300`, 250 bytes, 5 blocks). Free space is 1 and 6 bytes
+respectively — don't touch it.
+
+Because the hash covers the whole ROM, the boot block is rebuilt and
+re-encrypted on every build. The check takes a few seconds on the Lynx
+(the title screen is visible meanwhile) — this is the normal cartridge boot
+delay.
+
+## Encryption (`tools/lynx/lynxcrypt.py`, `mklynx.py encrypt`)
+
+The Amiga kit did this with `buildchk`, `premod`, the RSA program on three
+key diskettes, `postmod` and `buildrom`. All are reimplemented in Python:
+
+| Step | Algorithm |
+| --- | --- |
+| `checkstring` | S-box driven running sum hash of the ROM (buildchk.c), 16 bytes |
+| `premod` | each 50 byte plaintext block is difference coded backwards and prefixed with `0x15`; the last plaintext byte must be 0 (the boot ROM's accumulator check) |
+| RSA | `c = m^d mod N`, 51 byte big-endian numbers; `N` is the public modulus used by the Mikey ROM, `e = 3`, `d` is the Epyx private exponent published in handy-encryption |
+| `postmod` | each 51 byte cipher block is byte-reversed; a frame is `256-blocks` followed by the blocks |
+| `buildrom` | frames are written over the start of the ROM |
+
+`python3 tools/lynx/lynxcrypt.py path/to/handy-encryption/example/complete`
+checks every step against the original tool outputs (`input1`, `output1`,
+`boot_enc.raw`, `mandel.rom`) and passes. `mklynx.py encrypt` additionally
+decrypts its own output the way the boot ROM does and asserts the round trip.
+
+## Output files
+
+| File | Format | Use |
+| --- | --- | --- |
+| `build/basic.lnx` | 64 byte `LYNX` header (page size 512, version 1, name "Microsoft BASIC") + encrypted ROM | Gearlynx, Handy, Mednafen, flash cartridges. Boots through the real boot ROM. |
+| `build/basic_enc.rom` | encrypted ROM without header (`.lyx`) | EPROM burning, `RomSplit` |
+| `build/basic.rom` | unencrypted HandyROM image | Howard board / Handebug `CARTLOAD`, HandyROM style development |
+| `build/basic.o` | BS93 homebrew file: `80 08 addr(hi,lo) size(hi,lo) "BS93"` + image | Gearlynx/Handy load it directly to `$0400` and run; BLL style ComLynx uploaders |
+| `build/basic_lynx.bin` | HandyAsm `.bin`, page zero records removed | input for HandyROM |
+| `build/basic.sym` | text symbols | auto-loaded by Gearlynx next to `basic.lnx` |
+
+The `.lnx` header is the one introduced by the Handy emulator: `"LYNX"`,
+`u16 page_size_bank0`, `u16 page_size_bank1`, `u16 version=1`,
+`char[32] name`, `char[16] manufacturer`, `u8 rotation`, 5 spare bytes.

@@ -1,0 +1,23 @@
+{
+    "id": "gearlynx",
+    "version": "1.0.0",
+    "name": "Gearlynx - Atari Lynx emulator",
+    "description": "Installs the Gearlynx Atari Lynx emulator (with its MCP server for AI assisted debugging) from the GitHub releases. In a container it is normally used headless: gearlynx --headless --mcp-http --portable",
+    "documentationURL": "https://github.com/drhelius/Gearlynx",
+    "options": {
+        "version": {
+            "type": "string",
+            "default": "1.2.40",
+            "description": "Gearlynx release tag to install."
+        },
+        "ubuntuVersion": {
+            "type": "string",
+            "enum": ["auto", "24.04", "26.04"],
+            "default": "auto",
+            "description": "Ubuntu flavour of the prebuilt binary (auto detects from /etc/os-release)."
+        }
+    },
+    "installsAfter": [
+        "ghcr.io/devcontainers/features/common-utils"
+    ]
+}

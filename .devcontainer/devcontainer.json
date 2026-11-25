@@ -1,0 +1,30 @@
+// Dev container for the Microsoft BASIC 6502 -> Atari Lynx port.
+// See docs/ for the toolchain description.
+{
+	"name": "BASIC M6502 on the Atari Lynx",
+	"image": "mcr.microsoft.com/devcontainers/base:resolute",
+	"features": {
+		"ghcr.io/devcontainers/features/python:1": {},
+		// vamos runs the original Epyx Amiga tools (HandyAsm, HandyROM) in tools/handy
+		"./features/vamos": {},
+		// Gearlynx emulator with MCP server, used headless for testing the ROM
+		"./features/gearlynx": {
+			"version": "1.2.40"
+		}
+	},
+	// py65 is used by tools/lynx/simbasic.py to validate the translated BASIC
+	"postCreateCommand": "python3 -m pip install --break-system-packages --user py65",
+	"customizations": {
+		"vscode": {
+			"settings": {
+				"files.associations": {
+					"*.src": "asm6502",
+					"*.i": "asm6502",
+					"*.mac": "asm6502",
+					"*.hsf": "asm6502",
+					"*.asm": "asm6502"
+				}
+			}
+		}
+	}
+}

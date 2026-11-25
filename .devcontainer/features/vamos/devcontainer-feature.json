@@ -1,0 +1,17 @@
+{
+    "id": "vamos",
+    "version": "1.0.0",
+    "name": "vamos (amitools) - AmigaOS CLI emulator",
+    "description": "Installs amitools (vamos, xdftool, hunktool, ...) with the machine68k CPU emulator so Amiga command line programs such as the Epyx Handy assembler and HandyROM can run on Linux.",
+    "documentationURL": "https://github.com/cnvogelg/amitools",
+    "options": {
+        "version": {
+            "type": "string",
+            "default": "latest",
+            "description": "amitools version to install (pip version specifier, or 'latest')."
+        }
+    },
+    "installsAfter": [
+        "ghcr.io/devcontainers/features/common-utils"
+    ]
+}

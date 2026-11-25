@@ -123,6 +123,19 @@ This source code represents the foundation upon which the modern software indust
 - The establishment of software licensing as a business model
 - The democratization of computer programming
 
+## Atari Lynx Port
+
+This repository also contains a port of this BASIC to the **Atari Lynx**
+(65C02, 64 KB RAM). The original `m6502.asm` is left untouched: a translator
+converts it from MACRO-10 to Epyx HandyAsm syntax, a Lynx driver adds a
+ComLynx serial terminal (9600 baud, 8N1) and an LCD text console, and the
+original Epyx tools (run under `vamos`) build a cartridge image that boots
+through the Lynx boot ROM.
+
+- Build: `./build.sh` → `build/basic.lnx` (cartridge), `build/basic.o` (homebrew), `build/basic.rom`
+- Sources: [`src/`](src), tools: [`tools/`](tools), dev container with `vamos` and `gearlynx` features
+- Documentation, decisions and insights: [`docs/`](docs/README.md)
+
 ## File Information
 
 - **Filename**: `m6502.asm`
