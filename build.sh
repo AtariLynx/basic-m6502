@@ -3,7 +3,9 @@
 #
 # Produces in build/:
 #   basic.bin        HandyAsm output (includes page zero records)
-#   basic.lst/.sym   listing and symbols (the .sym file loads into Gearlynx)
+#   basic.lst        listing
+#   basic.hsym       HandyAsm (Handebug) symbol file
+#   basic.sym        the same as text, auto-loaded by Gearlynx next to basic.lnx
 #   basic_lynx.bin   loadable image $0400-..., input for HandyROM
 #   basic.o          BS93 homebrew file (emulators: boots without the cart loader)
 #   basic.rom        128K HandyROM image, unencrypted (Howard/Handebug style)
@@ -24,7 +26,8 @@ echo "== generate font"
 python3 tools/lynx/mkfont.py src/font4x6.src
 
 echo "== assemble basic.src"
-HANDY_CWD=src: "$RUN" asm basic.src +Obuild:basic.bin +Lbuild:basic.lst +Sbuild:basic.sym
+HANDY_CWD=src: "$RUN" asm basic.src +Obuild:basic.bin +Lbuild:basic.lst +Sbuild:basic.hsym
+python3 tools/lynx/sym2txt.py build/basic.hsym build/basic.sym
 
 echo "== assemble title.src"
 HANDY_CWD=src: "$RUN" asm title.src +Obuild:title.bin

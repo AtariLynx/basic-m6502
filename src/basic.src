@@ -222,10 +222,11 @@ Start
 AutoAnswer	.AS	"56319"			; MEMTOP = $DBFF
 		.BY	13,13,0
 
+* (lines kept within the 40 columns of the LCD console)
 Banner		.BY	13,10
-		.AS	"MICROSOFT BASIC M6502 8K V1.1 ON THE ATARI LYNX"
+		.AS	"MICROSOFT BASIC M6502 8K V1.1"
 		.BY	13,10
-		.AS	"COMLYNX SERIAL TERMINAL AT 9600 BAUD 8N1"
+		.AS	"ATARI LYNX PORT - COMLYNX 9600 BAUD 8N1"
 		.BY	13,10,0
 
 * ===========================================================================
@@ -246,8 +247,11 @@ OUTCH
 		PHX
 		PHY
 		AND	#$7F
+		STA	Temp1
 		JSR	SerPut
+		LDA	Temp1
 		JSR	DbgPut
+		LDA	Temp1
 		JSR	ConPut
 		PLY
 		PLX

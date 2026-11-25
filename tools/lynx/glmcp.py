@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""
+glmcp.py - minimal client for the Gearlynx MCP server over HTTP, used to run
+and test the BASIC cartridge headless.
+
+    glmcp.py tools                         list tool names
+    glmcp.py call <tool> [json-args]       call a tool, print the result
+    glmcp.py boot <rom> [bios]             load BIOS (default LYNXBOOT.IMG in
+                                           the repo root) and ROM, run
+    glmcp.py type "text"                   push text into the driver mailbox
+                                           ("\\r" for return)
+    glmcp.py log                           print the debug output lines
+    glmcp.py screen out.png                save a screenshot
+    glmcp.py session <rom> <inputfile>     boot, feed lines, print output
+
+Start Gearlynx with:  gearlynx --mcp-http --headless --portable
+"""
+import base64
+import json
+import os
+import sys
+import time
+import urllib.request
+
+URL = os.environ.get("GEARLYNX_MCP", "http://127.0.0.1:7777/mcp")
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+MAILBUF, MAILLEN, MAILIDX, MAILMAX = 0x02A0, 0x02F0, 0x02F1, 80
+
+_id = 0
+_protocol = "2025-11-25"
+
+
+def rpc(method, params=None):
+    global _id, _protocol
+    _id += 1
+    body = json.dumps({"jsonrpc": "2.0", "id": _id, "method": method, "params": params or {}}).encode()
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    if method != "initialize":
+        headers["MCP-Protocol-Version"] = _protocol
+    req = urllib.request.Request(URL, data=body, headers=headers)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        data = r.read().decode()
+    if data.startswith("event:") or data.startswith("data:"):
+        data = "".join(l[5:] for l in data.splitlines() if l.startswith("data:"))
+    resp = json.loads(data)
+    if "error" in resp:
+        raise RuntimeError(resp["error"])
+    return resp["result"]
+
+
+def init():
+    global _protocol
+    res = rpc("initialize", {"protocolVersion": _protocol, "capabilities": {},
+                             "clientInfo": {"name": "glmcp", "version": "0.1"}})
+    _protocol = res.get("protocolVersion", _protocol)
+
+
+def call(tool, args=None):
+    res = rpc("tools/call", {"name": tool, "arguments": args or {}})
+    out = []
+    for c in res.get("content", []):
+        if c.get("type") == "text":
+            txt = c["text"]
+            try:
+                out.append(json.loads(txt))
+            except ValueError:
+                out.append(txt)
+        else:
+            out.append(c)
+    return out[0] if len(out) == 1 else out
+
+
+def read_mem(addr, size):
+    r = call("read_memory", {"area": 0, "offset": "%04X" % addr, "size": size})
+    return mem_bytes(r)
+
+
+def write_bytes(addr, data):
+    r = call("write_memory", {"area": 0, "offset": "%04X" % addr, "bytes": bytes(data).hex(" ")})
+    if not (isinstance(r, dict) and r.get("success")):
+        raise RuntimeError("write_memory failed: %r" % (r,))
+
+
+def mailbox_busy():
+    return read_mem(MAILLEN, 1)[0] != 0
+
+
+def mem_bytes(r):
+    if isinstance(r, dict):
+        for key in ("data", "bytes", "values", "hex"):
+            if key in r:
+                v = r[key]
+                if isinstance(v, str):
+                    return bytes.fromhex(v.replace(" ", ""))
+                if v and isinstance(v[0], str):
+                    return bytes(int(x, 16) for x in v)
+                return bytes(v)
+    raise RuntimeError("unexpected read_memory result: %r" % (r,))
+
+
+def type_text(text, timeout=10.0):
+    text = text.replace("\\r", "\r").replace("\\n", "\r")
+    data = text.encode("latin-1")
+    while data:
+        chunk, data = data[:MAILMAX], data[MAILMAX:]
+        t0 = time.time()
+        while mailbox_busy():
+            if time.time() - t0 > timeout:
+                raise RuntimeError("mailbox not consumed (is BASIC waiting for input?)")
+            time.sleep(0.02)
+        write_bytes(MAILBUF, chunk)
+        write_bytes(MAILIDX, [0])
+        write_bytes(MAILLEN, [len(chunk)])
+
+
+def debug_log(start=None):
+    args = {}
+    if start is not None:
+        args["start"] = start
+    r = call("get_trace_log", args)
+    return r
+
+
+def boot(rom, bios=None):
+    bios = bios or os.path.join(ROOT, "LYNXBOOT.IMG")
+    print(call("load_bios", {"file_path": os.path.abspath(bios)}))
+    print(call("load_media", {"file_path": os.path.abspath(rom)}))
+    call("set_trace_log", {"enabled": True, "filters": ["debug.messages"], "debug_output": True,
+                           "output": "memory", "memory_size": "100K"})
+    print(call("debug_continue"))
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return
+    init()
+    cmd = sys.argv[1]
+    if cmd == "tools":
+        res = rpc("tools/list")
+        for t in res["tools"]:
+            print(t["name"])
+    elif cmd == "call":
+        args = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
+        print(json.dumps(call(sys.argv[2], args), indent=1)[:4000])
+    elif cmd == "boot":
+        boot(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
+    elif cmd == "type":
+        type_text(sys.argv[2])
+    elif cmd == "log":
+        r = debug_log(int(sys.argv[2]) if len(sys.argv) > 2 else None)
+        print(json.dumps(r, indent=1)[:6000])
+    elif cmd == "screen":
+        r = call("get_screenshot")
+        if isinstance(r, list):
+            r = [c for c in r if isinstance(c, dict) and c.get("type") == "image"][0]
+        open(sys.argv[2], "wb").write(base64.b64decode(r["data"]))
+        print("wrote", sys.argv[2])
+    elif cmd == "session":
+        boot(sys.argv[2])
+        time.sleep(4)
+        for line in open(sys.argv[3]):
+            type_text(line.rstrip("\n") + "\r")
+            time.sleep(0.5)
+        time.sleep(2)
+        r = debug_log(0)
+        for ln in r.get("lines", []):
+            print(ln)
+    else:
+        print(__doc__)
+
+
+if __name__ == "__main__":
+    main()
