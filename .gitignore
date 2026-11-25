@@ -429,3 +429,5 @@ build/
 *.err
 # python
 __pycache__/
+tools/lynx/sim/sim.bin
+*.hsym
