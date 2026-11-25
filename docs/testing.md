@@ -24,8 +24,21 @@ Gearlynx needs the Lynx boot ROM (512 bytes, md5
 `fcd403db69f54290b51035d82f835e7b`). Put it in the repository root as
 `LYNXBOOT.IMG` (git-ignored) or pass its path.
 
+The quickest way to interact is the terminal mode:
+
 ```bash
 gearlynx --headless --mcp-http --portable &        # MCP server on http://127.0.0.1:7777/mcp
+python3 tools/lynx/glmcp.py terminal build/basic.lnx
+```
+
+It boots the ROM and then behaves like a serial terminal: lines you type go
+to BASIC, BASIC's output appears as it is printed, Ctrl-C sends a BREAK,
+`/screen lcd.png` saves the LCD, `/quit` exits. (Output appears per line,
+so an `INPUT` prompt without a newline shows up only after you answer.)
+
+Step by step, the same thing with individual commands:
+
+```bash
 python3 tools/lynx/glmcp.py boot build/basic.lnx   # load_bios, load_media, enable debug output, run
 sleep 10                                           # boot block hash + sign-on
 python3 tools/lynx/glmcp.py log                    # everything BASIC printed

@@ -12,13 +12,19 @@ and test the BASIC cartridge headless.
     glmcp.py log                           print the debug output lines
     glmcp.py screen out.png                save a screenshot
     glmcp.py session <rom> <inputfile>     boot, feed lines, print output
+    glmcp.py terminal [rom]                interactive terminal: what you type
+                                           goes to BASIC, what BASIC prints is
+                                           shown (boots rom first if given)
 
 Start Gearlynx with:  gearlynx --mcp-http --headless --portable
+(or with a GUI:       gearlynx --mcp-http build/basic.lnx)
+Set GEARLYNX_MCP=http://host:port/mcp to talk to another machine.
 """
 import base64
 import json
 import os
 import sys
+import threading
 import time
 import urllib.request
 
@@ -131,6 +137,64 @@ def boot(rom, bios=None):
     print(call("debug_continue"))
 
 
+def terminal(rom=None):
+    """Interactive session: a thread polls the debug output, the main thread
+    reads lines from the keyboard and pushes them into the mailbox."""
+    if rom:
+        boot(rom)
+        print("[booting, waiting for the sign-on...]")
+    else:
+        call("set_trace_log", {"enabled": True, "filters": ["debug.messages"],
+                               "debug_output": True, "output": "memory", "memory_size": "100K"})
+    seq = {"next": debug_log().get("next_sequence", 0) if not rom else 0}
+    stop = threading.Event()
+    lock = threading.Lock()
+
+    def poll():
+        while not stop.is_set():
+            try:
+                with lock:
+                    r = debug_log(seq["next"])
+                for ln in r.get("lines", []):
+                    # strip "@cycles +delta [DEBUG] " prefix
+                    i = ln.find("[DEBUG] ")
+                    print(ln[i + 8:] if i >= 0 else ln)
+                seq["next"] = r.get("next_sequence", seq["next"])
+            except Exception as e:      # emulator paused/gone: keep trying
+                print("[%s]" % e)
+            time.sleep(0.15)
+
+    threading.Thread(target=poll, daemon=True).start()
+    print("[terminal: type BASIC lines; Ctrl-C sends BREAK to BASIC; /quit exits, /screen FILE saves the LCD]")
+    while True:
+        try:
+            line = input()
+        except KeyboardInterrupt:
+            print("^C")
+            with lock:
+                type_text("\x03")
+            continue
+        except EOFError:
+            break
+        if line.strip() == "/quit":
+            break
+        if line.startswith("/screen"):
+            name = (line.split(None, 1) + ["lcd.png"])[1]
+            with lock:
+                r = call("get_screenshot")
+                if isinstance(r, list):
+                    r = [c for c in r if isinstance(c, dict) and c.get("type") == "image"][0]
+            open(name, "wb").write(base64.b64decode(r["data"]))
+            print("[wrote %s]" % name)
+            continue
+        with lock:
+            try:
+                type_text(line + "\r")
+            except RuntimeError as e:
+                print("[%s]" % e)
+    stop.set()
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -157,6 +221,8 @@ def main():
             r = [c for c in r if isinstance(c, dict) and c.get("type") == "image"][0]
         open(sys.argv[2], "wb").write(base64.b64decode(r["data"]))
         print("wrote", sys.argv[2])
+    elif cmd == "terminal":
+        terminal(sys.argv[2] if len(sys.argv) > 2 else None)
     elif cmd == "session":
         boot(sys.argv[2])
         time.sleep(4)
