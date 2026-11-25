@@ -416,3 +416,16 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# --- Atari Lynx port -------------------------------------------------------
+# The Lynx boot ROM is copyrighted and must never be committed
+LYNXBOOT.IMG
+lynxboot.img
+*.img
+# build output of the Lynx port
+build/
+# HandyAsm by-products
+*.lst
+*.err
+# python
+__pycache__/
