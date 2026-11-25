@@ -18,7 +18,16 @@ and test the BASIC cartridge headless.
 
 Start Gearlynx with:  gearlynx --mcp-http --headless --portable
 (or with a GUI:       gearlynx --mcp-http build/basic.lnx)
-Set GEARLYNX_MCP=http://host:port/mcp to talk to another machine.
+
+Environment:
+    GEARLYNX_MCP        server URL (default http://127.0.0.1:7777/mcp)
+    GEARLYNX_MCP_TOKEN  bearer token; required when Gearlynx is bound to a
+                        non-loopback address (it reads GEARLYNX_MCP_HTTP_TOKEN)
+    GEARLYNX_MCP_HOST   value for the HTTP Host header if it must differ from
+                        the URL (Gearlynx requires "ip:port" of the interface
+                        the connection arrives on)
+Note: file paths given to boot/load_media are interpreted by Gearlynx, i.e.
+on the machine where the emulator runs.
 """
 import base64
 import json
@@ -26,9 +35,12 @@ import os
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 
 URL = os.environ.get("GEARLYNX_MCP", "http://127.0.0.1:7777/mcp")
+TOKEN = os.environ.get("GEARLYNX_MCP_TOKEN")
+HOST = os.environ.get("GEARLYNX_MCP_HOST")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 MAILBUF, MAILLEN, MAILIDX, MAILMAX = 0x02A0, 0x02F0, 0x02F1, 80
@@ -44,9 +56,24 @@ def rpc(method, params=None):
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     if method != "initialize":
         headers["MCP-Protocol-Version"] = _protocol
+    if TOKEN:
+        headers["Authorization"] = "Bearer " + TOKEN
+    if HOST:
+        headers["Host"] = HOST
     req = urllib.request.Request(URL, data=body, headers=headers)
-    with urllib.request.urlopen(req, timeout=60) as r:
-        data = r.read().decode()
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read().decode()
+    except urllib.error.HTTPError as e:
+        hint = {
+            401: "set GEARLYNX_MCP_TOKEN to the value of GEARLYNX_MCP_HTTP_TOKEN used by Gearlynx",
+            403: "Gearlynx requires the Host header to be the ip:port it received the connection on; "
+                 "use that IP in GEARLYNX_MCP or set GEARLYNX_MCP_HOST=ip:port",
+            404: "the URL path must be /mcp",
+        }.get(e.code, "")
+        raise SystemExit("HTTP %d from %s%s" % (e.code, URL, (" - " + hint) if hint else ""))
+    except urllib.error.URLError as e:
+        raise SystemExit("cannot reach %s (%s) - is Gearlynx running with --mcp-http and bound to a reachable address?" % (URL, e.reason))
     if data.startswith("event:") or data.startswith("data:"):
         data = "".join(l[5:] for l in data.splitlines() if l.startswith("data:"))
     resp = json.loads(data)

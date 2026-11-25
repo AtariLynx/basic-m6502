@@ -69,6 +69,57 @@ What was verified this way (Gearlynx 1.2.40):
 - transmit path: `get_uart_status` shows 9615 baud, `TXOPEN`, `PAREVEN`,
   last transmitted byte, no errors
 
+### Gearlynx on your host machine, client in the dev container
+
+You can run the Gearlynx GUI on the host (to watch the LCD and use the
+debugger windows) and drive it from the container. Two rules of the
+Gearlynx HTTP transport matter:
+
+- a non-loopback bind address requires a bearer token in the environment
+  variable `GEARLYNX_MCP_HTTP_TOKEN` (the server refuses to start without it);
+- the HTTP `Host` header must be the numeric `ip:port` the connection
+  arrives on. Host names such as `host.docker.internal` are rejected (403),
+  so use the host's IP address in the URL.
+
+On the host (replace `192.168.1.20` with the host's LAN IP, found with
+`ipconfig` / `ip addr` / `ifconfig`):
+
+```bash
+# Windows PowerShell:  $env:GEARLYNX_MCP_HTTP_TOKEN="choose-a-secret"
+export GEARLYNX_MCP_HTTP_TOKEN=choose-a-secret
+gearlynx --mcp-http --mcp-http-address 192.168.1.20 path\to\build\basic.lnx
+```
+
+Allow the firewall prompt for port 7777 (Windows asks on first start; on
+Linux open the port with `ufw allow 7777/tcp` or similar). Load the boot
+ROM through the GUI once; the ROM path on the command line is a *host*
+path — `glmcp.py boot` cannot load container files into a host emulator.
+
+In the dev container:
+
+```bash
+export GEARLYNX_MCP=http://192.168.1.20:7777/mcp
+export GEARLYNX_MCP_TOKEN=choose-a-secret
+python3 tools/lynx/glmcp.py call debug_get_status   # connectivity check
+python3 tools/lynx/glmcp.py terminal                # no ROM argument: it is already loaded
+```
+
+Error messages from `glmcp.py` tell you which of the two rules was
+violated (401 → token, 403 → Host header; `GEARLYNX_MCP_HOST=ip:port`
+overrides the header if you must connect through a different address).
+
+Notes:
+
+- Docker Desktop (Windows/macOS) containers reach the host's LAN IP
+  directly; plain Docker on Linux does too (containers are NATed onto the
+  host network). `host.docker.internal` would also route to the host but
+  fails the Host header check unless you set `GEARLYNX_MCP_HOST` to the
+  IP Gearlynx actually sees — binding to the LAN IP avoids guessing.
+- GitHub Codespaces run in the cloud and cannot reach your machine; use
+  the headless Gearlynx inside the container there (section above).
+- The token travels in clear text on your LAN; use this on trusted
+  networks only and stop Gearlynx when done.
+
 ### Interactive debugging
 
 Start Gearlynx with a GUI (`gearlynx build/basic.lnx`) — the symbol file
