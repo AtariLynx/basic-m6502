@@ -17,10 +17,11 @@ HandyAsm cannot read that, so this script performs a mechanical translation:
     as HandyAsm #MACRO definitions so the body of the code stays recognisable.
   * Data pseudo-ops (BLOCK, EXP, ADR, DT, DC/DCI/DCE, bare numbers) become
     .DS/.BY/.WO/.AS/.AT.
-  * Exactly one Lynx-specific hook insertion is made: the original INCHR
-    routine has no "external" character-input call for a generic target, so
-    a JSR CQINCH (the name the Commodore build uses for the same purpose) is
-    inserted.  The insertion is tagged with ";LYNX:" in the output.
+  * Two Lynx-specific insertions are made, both tagged ";LYNX:" in the output:
+    the original INCHR routine has no "external" character-input call for a
+    generic target, so a JSR CQINCH (the name the Commodore build uses for the
+    same purpose) is inserted; and a ZPEND equate marks the end of BASIC's
+    page zero variables so the Lynx driver can check for overlap.
 
 The m6502.asm file itself is never modified.
 """
@@ -655,6 +656,8 @@ class Translator:
                 raise TranslateError("ORG with non-constant operand at line %d" % stmt.line)
             if v >= 0x100 and operand.strip() != "255":
                 self.zero_page = False
+            if operand.strip() == "255":
+                self.emit_line("ZPEND", ".EQ", "*", ";LYNX: END OF BASIC'S PAGE ZERO VARIABLES.")
             self.emit_line(label, ".OR", self.translate_expr(operand), comment)
             return
         if op == "BLOCK":

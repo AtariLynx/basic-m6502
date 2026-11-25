@@ -1,0 +1,43 @@
+* == title.src ==============================================================
+*
+* Boot screen for the BASIC cartridge  --  file 0 of the ROM
+*
+* The Lynx boot ROM loads this file to $2400 and shows it while the boot
+* block verifies the cartridge (see docs/cartridge-boot.md in handy-docs):
+* 32 bytes of palette followed by a sprite control block chain.  Here the
+* chain is one 1-bit-per-pixel sprite stretched over the whole LCD, which
+* paints the screen in colour 0.
+*
+* ===========================================================================
+
+		.LIST	OFF
+		.IN	6502:include/harddefs.i
+		.LIST	ON
+
+		.OR	$2400
+
+* Palette: GREEN0-15 then BLUERED0-15.  Colour 0 is the screen colour.
+		.BY	$02,$0F,$00,$00,$00,$00,$00,$00
+		.BY	$00,$00,$00,$00,$00,$00,$00,$00
+		.BY	$40,$FF,$00,$00,$00,$00,$00,$00
+		.BY	$00,$00,$00,$00,$00,$00,$00,$00
+
+TitleSprite
+		.BY	ONE_PER_PIXEL+BACKNONCOLL_SPRITE	; control 0
+		.BY	RELOAD_HVST+LITERAL			; control 1
+		.BY	$00					; collision
+		.WO	0					; last sprite in the chain
+		.WO	TitleData
+		.WO	0					; hpos
+		.WO	0					; vpos
+		.WO	$A000					; hsize: 160 pixels
+		.WO	$6600					; vsize: 102 pixels
+		.WO	$0000					; stretch
+		.WO	$0000					; tilt
+		.BY	$00					; palette: pen 0 -> colour 0
+
+TitleData
+		.BY	$02,$00					; one literal line, one pixel
+		.BY	$00					; end of sprite data
+
+		.END

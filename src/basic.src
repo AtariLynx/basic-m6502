@@ -1,0 +1,749 @@
+; Microsoft BASIC for the Atari Lynx
+* == basic.src ==============================================================
+*
+* Microsoft BASIC M6502 8K V1.1 on the Atari Lynx  --  Lynx driver layer
+*
+* This is the Lynx side of the port: hardware initialisation, the ComLynx
+* (UART) serial terminal driver, a small text console on the LCD, the hooks
+* that BASIC's generic "real I/O" configuration (REALIO=6) expects, and the
+* glue that starts the interpreter.  The interpreter itself is m6502.src, a
+* mechanical translation of the original m6502.asm (see tools/lynx/m10toasm.py);
+* it is included at the end of this file in the style of the Handy SDK
+* examples.
+*
+* Memory map
+*   $0000-ZPEND   BASIC page zero variables (ZPEND is exported by m6502.src)
+*   ZPBASE-$00FE  Lynx driver page zero variables
+*   $00FF-$010F   BASIC FOUT buffer, $0110-$01FB stack, $01FC-$01FF BUF-4..-1
+*   $0200-$029F   BASIC input buffer BUF (BUFPAG=2, BUFLEN=160)
+*   $02A0-$02F1   emulator "mailbox" (keyboard input through a debugger)
+*   $0300-$03FF   serial receive ring buffer
+*   $0400-ROMLOC  this driver, font and tables (ROMLOC = $1000)
+*   ROMLOC-LASTWR BASIC interpreter ("ROM" image, in RAM)
+*   RAMLOC-MEMTOP BASIC program and variable space
+*   DISPBUF       LCD display buffer, 160x102x4bpp = 8160 bytes, up to $FBDF
+*   $FC00-$FDFF   Suzy and Mikey hardware
+*
+* Date		Name		Description
+* ---------	--------------	----------------------------------------------
+* 25-Nov-26	Copilot		Created this file
+*
+* ===========================================================================
+
+		.LIST	OFF
+		.IN	6502:include/harddefs.i
+		.LIST	ON
+
+* ===========================================================================
+* ===                 =======================================================
+* === Configuration   =======================================================
+* ===                 =======================================================
+* ===========================================================================
+
+* Serial port: baud = 1MHz / (TIM4BKUP+1) / 8.  12 -> 9615 baud ("9600").
+BAUD_BACKUP	.EQ	12
+BAUD_CLOCK	.EQ	AUD_1			; 1us timer clock
+
+* UART control value: transmitter open (open collector output enabled),
+* no parity, 9th bit sent as 1 so an 8N1 terminal sees a second stop bit,
+* receive interrupts enabled.
+SER_CTL		.EQ	TXOPEN+PAREVEN+RXINTEN
+
+* LCD text console geometry (3x5 font in a 4x6 cell)
+CON_COLS	.EQ	40
+CON_ROWS	.EQ	17
+CON_ROWBYTES	.EQ	80*6			; display bytes per text row
+DISPBUF		.EQ	$DC00			; 8160 byte display buffer
+MEMTOP		.EQ	DISPBUF-1		; highest address BASIC may use
+TEXT_COLOR	.EQ	1			; palette index used for text
+
+* Debugger mailbox (Gearlynx MCP / Handebug): write up to 80 characters to
+* MAILBUF and then the count to MAILLEN; the driver consumes them as if they
+* were typed on the terminal.
+MAILBUF		.EQ	$02A0
+MAILMAX		.EQ	80
+MAILLEN		.EQ	$02F0
+MAILIDX		.EQ	$02F1
+
+* Gearlynx debug output registers (unused Mikey addresses, harmless on hardware)
+DBG_FLUSH	.EQ	$FDC0
+DBG_CHAR	.EQ	$FDC1
+
+RXBUF		.EQ	$0300			; 256 byte receive ring buffer
+
+* ===========================================================================
+* ===                  ======================================================
+* === BASIC interpreter =====================================================
+* ===                  ======================================================
+* ===========================================================================
+
+* The translated interpreter defines page zero from $0000 and its code from
+* ROMLOC.  It expects OUTCH, CQINCH, ISCNTC, CZGETL and RAMLOC from us.
+
+		.LIST	OFF
+		.IN	m6502.src
+		.LIST	ON
+
+* BASIC program text starts on the first page after the interpreter.
+RAMLOC		.EQ	{LASTWR+$FF}&$FF00
+
+* ===========================================================================
+* ===                       =================================================
+* ===  Zero page variables  =================================================
+* ===                       =================================================
+* ===========================================================================
+
+ZPBASE		.EQ	$B0
+
+	#IF ZPEND>ZPBASE
+		.ECHO	"ERROR: BASIC page zero variables overlap the Lynx driver's"
+		.BY	ERROR_ZERO_PAGE_OVERLAP
+	#ENDIF
+
+		.OR	ZPBASE
+
+ConX		.DS	1		; console cursor column 0..CON_COLS-1
+ConY		.DS	1		; console cursor row 0..CON_ROWS-1
+ConPtr		.DS	2		; display pointer while drawing a glyph
+FontPtr		.DS	2		; glyph pointer
+RxHead		.DS	1		; receive ring buffer write index (IRQ)
+RxTail		.DS	1		; receive ring buffer read index
+RxOvf		.DS	1		; nonzero when the receive buffer overflowed
+RxErr		.DS	1		; last UART error bits seen by the IRQ handler
+SrcPtr		.DS	2		; scroll source
+DstPtr		.DS	2		; scroll destination
+Temp0		.DS	1
+Temp1		.DS	1
+StrPtr		.DS	2		; string printing
+
+	#IF *>$FF
+		.ECHO	"ERROR: Lynx driver page zero variables overflow page zero"
+		.BY	ERROR_ZERO_PAGE_OVERFLOW
+	#ENDIF
+
+* ===========================================================================
+* ===             ===========================================================
+* === Entry point ===========================================================
+* ===             ===========================================================
+* ===========================================================================
+
+* The cartridge loader jumps to the load address of this file, so Start must
+* be the very first byte at $0400.
+		.OR	$0400
+		.RU	Start
+
+Start
+		SEI
+		CLD
+		LDX	#STKEND-256		; same stack top as BASIC's INIT uses
+		TXS
+
+		;------	Hardware mapped in, RAM in the ROM and vector spaces
+		LDA	#VECTOR_SPACE+ROM_SPACE
+		STA	MAPCTL
+
+		;------	Interrupt vectors
+		LDA	#<IrqHandler
+		STA	CPU_IRQ
+		LDA	#>IrqHandler
+		STA	CPU_IRQ+1
+		LDA	#<NmiHandler
+		STA	CPU_NMI
+		LDA	#>NmiHandler
+		STA	CPU_NMI+1
+		LDA	#<Start
+		STA	CPU_RESET
+		LDA	#>Start
+		STA	CPU_RESET+1
+
+		;------	Clear page zero ($00-$FE); BASIC's INIT fills in the rest
+		LDX	#0
+.0		STZ	0,X
+		INX
+		CPX	#$FF
+		BNE	.0
+
+		;------	Display timing (same values the boot ROM uses, 60Hz)
+		LDA	#$9E
+		STA	TIMER0+TIM_BACKUP
+		LDA	#ENABLE_RELOAD+ENABLE_COUNT
+		STA	TIMER0+TIM_CONTROLA
+		LDA	#$68
+		STA	TIMER2+TIM_BACKUP
+		LDA	#ENABLE_RELOAD+ENABLE_COUNT+AUD_LINKING
+		STA	TIMER2+TIM_CONTROLA
+		LDA	#$29
+		STA	PBKUP
+
+		;------	Display buffer and mode
+		JSR	ConClear
+		LDA	#<DISPBUF
+		STA	DISPADRL
+		LDA	#>DISPBUF
+		STA	DISPADRH
+		LDA	#DISP_COLOR+DISP_FOURBIT+DMA_ENABLE
+		STA	DISPCTL
+
+		;------	Palette
+		LDX	#15
+.1		LDA	PalGreen,X
+		STA	GREEN0,X
+		LDA	PalBlueRed,X
+		STA	BLUERED0,X
+		DEX
+		BPL	.1
+
+		;------	Serial port
+		JSR	SerInit
+
+		;------	Pre-answer BASIC's start up questions through the mailbox:
+		;------	"MEMORY SIZE?" gets the top of free RAM, "TERMINAL WIDTH?"
+		;------	an empty line (keeps LINLEN).  Both are echoed as typed.
+		LDX	#0
+.2		LDA	AutoAnswer,X
+		BEQ	.3
+		STA	MAILBUF,X
+		INX
+		BNE	.2
+.3		STX	MAILLEN
+		STZ	MAILIDX
+
+		CLI
+
+		;------	Sign on (goes to the serial port, LCD and debugger)
+		LDA	#<Banner
+		LDY	#>Banner
+		JSR	PrintStr
+
+		;------	Cold start the interpreter.  INIT never returns: it builds
+		;------	the page zero vectors and ends up in BASIC's main loop.
+		JMP	INIT
+
+AutoAnswer	.AS	"56319"			; MEMTOP = $DBFF
+		.BY	13,13,0
+
+Banner		.BY	13,10
+		.AS	"MICROSOFT BASIC M6502 8K V1.1 ON THE ATARI LYNX"
+		.BY	13,10
+		.AS	"COMLYNX SERIAL TERMINAL AT 9600 BAUD 8N1"
+		.BY	13,10,0
+
+* ===========================================================================
+* ===                   =====================================================
+* === BASIC I/O hooks   =====================================================
+* ===                   =====================================================
+* ===========================================================================
+
+* These are the routines the REALIO=6 configuration of m6502.src calls.
+* Register conventions follow the original platform drivers (KIM/Apple):
+* OUTCH and CQINCH preserve X and Y, ISCNTC falls into BASIC's STOP logic.
+
+OUTCH
+* ----------------------------------------------------------------------------
+* Output the character in A.  Preserves A, X, Y.  Bit 7 is stripped (BASIC
+* marks the last character of error codes with bit 7 set).
+		PHA
+		PHX
+		PHY
+		AND	#$7F
+		JSR	SerPut
+		JSR	DbgPut
+		JSR	ConPut
+		PLY
+		PLX
+		PLA
+		RTS
+
+
+CQINCH
+* ----------------------------------------------------------------------------
+* Wait for a character from the terminal (or the mailbox) and return it in A.
+* Preserves X and Y.  Translates BS/DEL to BASIC's "_" delete character and
+* lower case to upper case, and echoes the character (except CR, BASIC
+* answers a line with its own CRLF).
+		PHX
+		PHY
+		JSR	CursorOn
+.0		JSR	GetChar
+		BCC	.0
+		PHA
+		JSR	CursorOff
+		PLA
+		CMP	#$7F			; DEL -> backarrow
+		BEQ	.1
+		CMP	#8			; BS -> backarrow
+		BNE	.2
+.1		LDA	#'_'
+.2		CMP	#'a'
+		BCC	.3
+		CMP	#'z'+1
+		BCS	.3
+		AND	#$DF			; upper case
+.3		CMP	#'_'
+		BNE	.4
+		PHA
+		LDA	#<Rubout		; erase one character on the terminal
+		LDY	#>Rubout
+		JSR	PrintStr
+		PLA
+		BRA	.9
+.4		CMP	#13
+		BEQ	.9
+		CMP	#32
+		BCC	.9
+		JSR	OUTCH			; echo
+.9		PLY
+		PLX
+		RTS
+
+Rubout		.BY	8,32,8,0
+
+
+CZGETL
+* ----------------------------------------------------------------------------
+* "GET": return the next pending character in A without waiting, 0 if none.
+		JSR	GetChar
+		BCS	.0
+		LDA	#0
+.0		RTS
+
+
+ISCNTC
+* ----------------------------------------------------------------------------
+* Called by BASIC before every statement.  If a control-C is pending, take
+* it and fall into BASIC's STOP logic exactly like the Apple II driver does.
+* Any other pending character is left in the buffer (for INPUT/GET).
+		PHX
+		JSR	PeekChar
+		BCC	.0
+		CMP	#3
+		BNE	.0
+		JSR	GetChar			; consume the control-C
+		PLX
+		CMP	#3			; Z=1, C=1 for STOP
+		JMP	STOP
+.0		PLX
+		RTS
+
+
+* ===========================================================================
+* ===                 =======================================================
+* === Input sources   =======================================================
+* ===                 =======================================================
+* ===========================================================================
+
+GetChar
+* ----------------------------------------------------------------------------
+* Return the next input character in A with C=1, or C=0 if none is pending.
+* The debugger mailbox has priority over the serial receive buffer.  Uses X.
+		LDA	MAILLEN
+		BEQ	.1
+		LDX	MAILIDX
+		LDA	MAILBUF,X
+		INX
+		STX	MAILIDX
+		CPX	MAILLEN
+		BNE	.0
+		STZ	MAILLEN
+		STZ	MAILIDX
+.0		SEC
+		RTS
+.1		LDX	RxTail
+		CPX	RxHead
+		BEQ	.2
+		LDA	RXBUF,X
+		INX
+		STX	RxTail
+		SEC
+		RTS
+.2		CLC
+		RTS
+
+
+PeekChar
+* ----------------------------------------------------------------------------
+* Like GetChar but leaves the character in the buffer.
+		LDA	MAILLEN
+		BEQ	.1
+		LDX	MAILIDX
+		LDA	MAILBUF,X
+		SEC
+		RTS
+.1		LDX	RxTail
+		CPX	RxHead
+		BEQ	.2
+		LDA	RXBUF,X
+		SEC
+		RTS
+.2		CLC
+		RTS
+
+
+* ===========================================================================
+* ===                  ======================================================
+* === Serial (ComLynx) ======================================================
+* ===                  ======================================================
+* ===========================================================================
+
+SerInit
+* ----------------------------------------------------------------------------
+* Timer 4 is the UART baud generator.  Its interrupt bit doubles as the UART
+* interrupt, so the timer itself must not generate interrupts.
+		LDA	#BAUD_BACKUP
+		STA	SERIALRATE+TIM_BACKUP
+		LDA	#ENABLE_RELOAD+ENABLE_COUNT+BAUD_CLOCK
+		STA	SERIALRATE+TIM_CONTROLA
+
+		LDA	#TXOPEN+PAREVEN+RESETERR	; open the transmitter early
+		STA	SERCTL				; (hardware powers up TTL high)
+		LDA	SERDAT				; flush the receiver
+		STZ	RxHead
+		STZ	RxTail
+		STZ	RxOvf
+		STZ	RxErr
+		LDA	#SERIAL_INT
+		STA	INTRST
+		LDA	#SER_CTL
+		STA	SERCTL
+		RTS
+
+
+SerPut
+* ----------------------------------------------------------------------------
+* Transmit the character in A.  ComLynx is a single open collector wire, so
+* every byte we send is also received by our own UART: wait for that echo and
+* discard it, with interrupts off so the IRQ handler does not buffer it.
+* Uses X and Y.
+		PHP
+		SEI
+		PHA
+.0		BIT	SERCTL			; wait for TXRDY (bit 7)
+		BPL	.0
+		PLA
+		STA	SERDAT
+		LDX	#0			; wait for the loopback byte, with a
+		LDY	#12			; time-out of a few character times
+.1		BIT	SERCTL			; RXRDY is bit 6 -> V
+		BVS	.2
+		DEX
+		BNE	.1
+		DEY
+		BNE	.1
+.2		LDA	SERDAT			; discard our own echo
+		LDA	#SER_CTL+RESETERR
+		STA	SERCTL
+		LDA	#SERIAL_INT		; the echo also raised the interrupt
+		STA	INTRST
+		PLP
+		RTS
+
+
+IrqHandler
+* ----------------------------------------------------------------------------
+* The only interrupt source we enable is the UART receiver.  Received bytes
+* go into the ring buffer at RXBUF.  Both UART interrupts are level
+* sensitive: read SERDAT (drops RXRDY) before acknowledging in INTRST.
+		PHA
+		PHX
+		LDA	INTSET
+		AND	#SERIAL_INT
+		BEQ	.3
+		LDA	SERCTL
+		STA	RxErr
+		AND	#RXRDY
+		BEQ	.2
+		LDA	SERDAT
+		LDX	RxHead
+		STA	RXBUF,X
+		INX
+		CPX	RxTail
+		BNE	.1
+		DEC	RxOvf			; buffer full: drop the byte
+		BRA	.2
+.1		STX	RxHead
+.2		LDA	#SER_CTL+RESETERR
+		STA	SERCTL
+		LDA	#SERIAL_INT
+		STA	INTRST
+		PLX
+		PLA
+		RTI
+.3		LDA	INTSET			; not ours: acknowledge whatever it was
+		STA	INTRST
+		PLX
+		PLA
+NmiHandler	RTI
+
+
+* ===========================================================================
+* ===                     ===================================================
+* === Debugger output     ===================================================
+* ===                     ===================================================
+* ===========================================================================
+
+DbgPut
+* ----------------------------------------------------------------------------
+* Mirror printable output to the Gearlynx trace logger: characters are
+* appended at DBG_CHAR, a line is flushed by writing DBG_FLUSH on LF.
+		CMP	#10
+		BEQ	.0
+		CMP	#32
+		BCC	.1
+		STA	DBG_CHAR
+		RTS
+.0		STA	DBG_FLUSH
+.1		RTS
+
+
+* ===========================================================================
+* ===                 =======================================================
+* === LCD console     =======================================================
+* ===                 =======================================================
+* ===========================================================================
+
+ConPut
+* ----------------------------------------------------------------------------
+* Print the character in A on the LCD console.  CR returns to column 0, LF
+* moves down (scrolling at the bottom), BS steps back, other control
+* characters are ignored.  Lines wrap after CON_COLS characters.
+		CMP	#13
+		BNE	.0
+		STZ	ConX
+		RTS
+.0		CMP	#10
+		BNE	.1
+		JMP	ConNewline
+.1		CMP	#8
+		BNE	.2
+		LDA	ConX
+		BEQ	.9
+		DEC	ConX
+		LDA	#32
+		JMP	ConDraw
+.2		CMP	#32
+		BCC	.9
+		PHA
+		LDA	ConX
+		CMP	#CON_COLS
+		BCC	.3
+		STZ	ConX
+		JSR	ConNewline
+.3		PLA
+		JSR	ConDraw
+		INC	ConX
+.9		RTS
+
+
+ConNewline
+* ----------------------------------------------------------------------------
+		STZ	ConX
+		INC	ConY
+		LDA	ConY
+		CMP	#CON_ROWS
+		BCC	.0
+		DEC	ConY
+		JMP	ConScroll
+.0		RTS
+
+
+CursorOn
+* ----------------------------------------------------------------------------
+* Show a block cursor at the current position (used while waiting for input).
+		LDA	ConX
+		CMP	#CON_COLS
+		BCS	.0
+		LDA	#$7F
+		JMP	ConDraw
+.0		RTS
+
+CursorOff
+		LDA	ConX
+		CMP	#CON_COLS
+		BCS	.0
+		LDA	#32
+		JMP	ConDraw
+.0		RTS
+
+
+ConDraw
+* ----------------------------------------------------------------------------
+* Draw the character in A at (ConX, ConY).  Uses A, X, Y.
+		SEC
+		SBC	#FONT_FIRST
+		CMP	#96
+		BCC	.0
+		LDA	#'?'-FONT_FIRST
+.0		STA	Temp0			; glyph index * 3 + Font4x6
+		STZ	FontPtr+1
+		ASL
+		ROL	FontPtr+1
+		ADC	Temp0
+		BCC	.1
+		INC	FontPtr+1
+.1		CLC
+		ADC	#<Font4x6
+		STA	FontPtr
+		LDA	FontPtr+1
+		ADC	#>Font4x6
+		STA	FontPtr+1
+
+		LDA	ConY			; display address of the cell
+		ASL
+		TAX
+		LDA	ConX
+		ASL				; 2 bytes per 4 pixel column
+		CLC
+		ADC	RowTab,X
+		STA	ConPtr
+		LDA	RowTab+1,X
+		ADC	#0
+		STA	ConPtr+1
+
+		LDY	#0
+		LDA	(FontPtr),Y		; rows 0 and 1
+		JSR	.2
+		LDY	#1
+		LDA	(FontPtr),Y		; rows 2 and 3
+		JSR	.2
+		LDY	#2
+		LDA	(FontPtr),Y		; rows 4 and 5
+		; fall into .2
+
+.2		PHA				; high nibble first
+		LSR
+		LSR
+		LSR
+		LSR
+		JSR	.3
+		PLA
+		AND	#$0F
+.3		TAX				; X = 4 pixel row pattern
+		LDY	#0
+		LDA	ExpandA,X
+		STA	(ConPtr),Y
+		INY
+		LDA	ExpandB,X
+		STA	(ConPtr),Y
+		LDA	ConPtr			; next pixel row
+		CLC
+		ADC	#80
+		STA	ConPtr
+		BCC	.4
+		INC	ConPtr+1
+.4		RTS
+
+
+ConScroll
+* ----------------------------------------------------------------------------
+* Move text rows 1..CON_ROWS-1 up one row and clear the last row.
+		LDA	#<{DISPBUF+CON_ROWBYTES}
+		STA	SrcPtr
+		LDA	#>{DISPBUF+CON_ROWBYTES}
+		STA	SrcPtr+1
+		LDA	#<DISPBUF
+		STA	DstPtr
+		LDA	#>DISPBUF
+		STA	DstPtr+1
+		LDX	#{CON_ROWBYTES*{CON_ROWS-1}}/256	; 7680 bytes = 30 pages
+		LDY	#0
+.0		LDA	(SrcPtr),Y
+		STA	(DstPtr),Y
+		INY
+		BNE	.0
+		INC	SrcPtr+1
+		INC	DstPtr+1
+		DEX
+		BNE	.0
+		; DstPtr now points at the last row
+		LDX	#CON_ROWBYTES/256+1	; 480 bytes = 1 page + 224
+		LDA	#0
+.1		STA	(DstPtr),Y
+		INY
+		BNE	.1
+		INC	DstPtr+1
+		DEX
+		BNE	.1
+		RTS
+
+
+ConClear
+* ----------------------------------------------------------------------------
+* Clear the whole display buffer and home the cursor.
+		LDA	#<DISPBUF
+		STA	DstPtr
+		LDA	#>DISPBUF
+		STA	DstPtr+1
+		LDX	#$20			; 8160 bytes = 31 pages + 224 bytes
+		LDY	#0
+		TYA
+.0		STA	(DstPtr),Y
+		INY
+		BNE	.0
+		INC	DstPtr+1
+		DEX
+		BNE	.0
+		STZ	ConX
+		STZ	ConY
+		RTS
+
+
+PrintStr
+* ----------------------------------------------------------------------------
+* Print the zero terminated string at [Y,A] through OUTCH.
+		STA	StrPtr
+		STY	StrPtr+1
+		LDY	#0
+.0		LDA	(StrPtr),Y
+		BEQ	.1
+		JSR	OUTCH
+		INY
+		BNE	.0
+.1		RTS
+
+
+* ===========================================================================
+* ===             ===========================================================
+* === Tables      ===========================================================
+* ===             ===========================================================
+* ===========================================================================
+
+* Display address of each text row
+RowTab
+rowaddr		.=	DISPBUF
+	#REP CON_ROWS
+		.WO	rowaddr
+rowaddr		.=	rowaddr+CON_ROWBYTES
+	#ENDM
+
+* 4 pixel row pattern -> two 4bpp display bytes (left pixel in high nibble)
+ExpandA
+pat		.=	0
+	#REP 16
+		.BY	{{pat&8}/8*$10+{pat&4}/4}*TEXT_COLOR
+pat		.=	pat+1
+	#ENDM
+ExpandB
+pat		.=	0
+	#REP 16
+		.BY	{{pat&2}/2*$10+{pat&1}}*TEXT_COLOR
+pat		.=	pat+1
+	#ENDM
+
+* Palette: 0 = background, 1 = text, rest unused
+PalGreen	.BY	$00,$0F,$08,$00,$00,$00,$00,$00
+		.BY	$00,$00,$00,$00,$00,$00,$00,$00
+PalBlueRed	.BY	$10,$8F,$88,$00,$00,$00,$00,$00
+		.BY	$00,$00,$00,$00,$00,$00,$00,$00
+
+		.IN	font4x6.src
+
+	#IF *>ROMLOC
+		.ECHO	"ERROR: Lynx driver code overlaps the BASIC interpreter at ROMLOC"
+		.BY	ERROR_DRIVER_TOO_LARGE
+	#ENDIF
+	#IF RAMLOC>MEMTOP
+		.ECHO	"ERROR: no room for BASIC programs"
+		.BY	ERROR_NO_RAM
+	#ENDIF
+
+		.END
