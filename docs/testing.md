@@ -139,7 +139,10 @@ Commodore 64. Output is limited by the serial line (≈ 870 characters/s).
   must be open collector / diode-isolated onto the data line, `RX` reads the
   line) and a 5 V tolerant USB serial adapter.
 - Terminal: **9600 baud, 8 data bits, no parity, 1 stop bit**, no flow
-  control. Local echo *off* (the Lynx echoes). Send line ends as CR.
+  control. Local echo *off*: the adapter wires the terminal's TX and RX onto
+  the same line, so the terminal already receives what it sends, and the
+  Lynx therefore does not echo serial input back (it would appear twice).
+  Send line ends as CR.
   Backspace or DEL deletes a character; `@` deletes the line (BASIC's
   convention).
 - Program entry: paste text line by line with a small delay (≥ 50 ms per

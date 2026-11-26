@@ -115,6 +115,8 @@ DstPtr		.DS	2		; scroll destination
 Temp0		.DS	1
 Temp1		.DS	1
 StrPtr		.DS	2		; string printing
+InSrc		.DS	1		; bit 7 set: last GetChar came from the serial port
+InRaw		.DS	1		; CQINCH: the character as received
 
 	#IF *>$FF
 		.ECHO	"ERROR: Lynx driver page zero variables overflow page zero"
@@ -249,7 +251,23 @@ OUTCH
 		AND	#$7F
 		STA	Temp1
 		JSR	SerPut
-		LDA	Temp1
+		BRA	OutLocal
+
+
+EchoCh
+* ----------------------------------------------------------------------------
+* Echo a typed character: like OUTCH, but nothing is sent to the serial port
+* when the character came from it.  ComLynx is one wire shared by TX and RX,
+* so the terminal already received (and showed) what it sent itself.
+		PHA
+		PHX
+		PHY
+		AND	#$7F
+		STA	Temp1
+		BIT	InSrc
+		BMI	OutLocal
+		JSR	SerPut
+OutLocal	LDA	Temp1			; the LCD and the debugger mirror
 		JSR	DbgPut
 		LDA	Temp1
 		JSR	ConPut
@@ -264,15 +282,16 @@ CQINCH
 * Wait for a character from the terminal (or the mailbox) and return it in A.
 * Preserves X and Y.  Translates BS/DEL to BASIC's "_" delete character and
 * lower case to upper case, and echoes the character (except CR, BASIC
-* answers a line with its own CRLF).
+* answers a line with its own CRLF).  The echo goes to the serial port only
+* for mailbox input: the terminal sees its own characters on the shared wire.
 		PHX
 		PHY
 		JSR	CursorOn
 .0		JSR	GetChar
 		BCC	.0
-		PHA
+		STA	InRaw
 		JSR	CursorOff
-		PLA
+		LDA	InRaw
 		CMP	#$7F			; DEL -> backarrow
 		BEQ	.1
 		CMP	#8			; BS -> backarrow
@@ -285,22 +304,77 @@ CQINCH
 		AND	#$DF			; upper case
 .3		CMP	#'_'
 		BNE	.4
-		PHA
-		LDA	#<Rubout		; erase one character on the terminal
-		LDY	#>Rubout
-		JSR	PrintStr
-		PLA
+		JSR	Rubout
+		LDA	#'_'
 		BRA	.9
 .4		CMP	#13
 		BEQ	.9
 		CMP	#32
 		BCC	.9
-		JSR	OUTCH			; echo
+		JSR	EchoCh			; echo
 .9		PLY
 		PLX
 		RTS
 
-Rubout		.BY	8,32,8,0
+
+Rubout
+* ----------------------------------------------------------------------------
+* Erase the last character on the LCD and the terminal.  The LCD always gets
+* BS SPACE BS.  What the terminal needs depends on what it already showed of
+* the delete key: BS moved its cursor back, DEL showed nothing, "_" printed
+* itself after the character.  Mailbox input was not seen at all.
+		LDA	#<RubLocal
+		LDY	#>RubLocal
+		BIT	InSrc
+		BPL	.1			; mailbox: full BS SPACE BS everywhere
+		LDX	InRaw
+		CPX	#8
+		BNE	.0
+		LDA	#<RubBS
+		LDY	#>RubBS
+		BRA	.1
+.0		CPX	#'_'
+		BNE	.1
+		LDA	#<RubUL
+		LDY	#>RubUL
+.1		JSR	SerStr
+		LDA	#<RubLocal
+		LDY	#>RubLocal
+		STA	StrPtr
+		STY	StrPtr+1
+		LDY	#0
+.2		LDA	(StrPtr),Y
+		BEQ	.3
+		PHY
+		JSR	DbgPut
+		PLY
+		LDA	(StrPtr),Y
+		PHY
+		JSR	ConPut
+		PLY
+		INY
+		BNE	.2
+.3		RTS
+
+RubLocal	.BY	8,32,8,0		; also DEL from the terminal
+RubBS		.BY	32,8,0			; terminal already went back
+RubUL		.BY	8,8,32,32,8,8,0		; erase the "_" and the character
+
+
+SerStr
+* ----------------------------------------------------------------------------
+* Send the zero terminated string at [Y,A] to the serial port only.
+		STA	StrPtr
+		STY	StrPtr+1
+		LDY	#0
+.0		LDA	(StrPtr),Y
+		BEQ	.1
+		PHY
+		JSR	SerPut
+		PLY
+		INY
+		BNE	.0
+.1		RTS
 
 
 CZGETL
@@ -350,7 +424,8 @@ GetChar
 		BNE	.0
 		STZ	MAILLEN
 		STZ	MAILIDX
-.0		SEC
+.0		STZ	InSrc			; from the mailbox
+		SEC
 		RTS
 .1		LDX	RxTail
 		CPX	RxHead
@@ -358,6 +433,8 @@ GetChar
 		LDA	RXBUF,X
 		INX
 		STX	RxTail
+		SEC
+		ROR	InSrc			; bit 7 = 1: from the serial port
 		SEC
 		RTS
 .2		CLC

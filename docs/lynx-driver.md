@@ -45,6 +45,21 @@ lower case letters are converted to upper case (BASIC 1.1 keywords are upper
 case only), and typed characters are echoed — MS BASIC expects the terminal
 or system to echo; it only prints its own CR/LF after a line.
 
+The echo depends on where the character came from (`GetChar` sets bit 7 of
+`InSrc` for serial input, clears it for mailbox input):
+
+- **Serial input** is echoed only to the LCD and the debugger mirror
+  (`EchoCh` skips `SerPut`). The terminal's TX and RX are on the same ComLynx
+  wire, so it has already received — and displayed — its own character;
+  sending it back would show it twice.
+- **Mailbox input** is echoed everywhere, like `OUTCH`, since the terminal
+  never saw it (this also shows the pre-answered start-up questions).
+- **Delete** (`Rubout`): the LCD always gets `BS SPACE BS`. The terminal
+  gets what completes the erase after what it already displayed of the key:
+  `SPACE BS` after BS (its cursor already moved back), `BS SPACE BS` after
+  DEL (usually not displayed), `BS BS SPACE SPACE BS BS` after a typed `_`
+  (which printed itself).
+
 ## Serial (ComLynx)
 
 - **Baud**: timer 4 is the UART clock: `baud = 1 MHz / (TIM4BKUP+1) / 8`.

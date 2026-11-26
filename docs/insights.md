@@ -22,6 +22,12 @@ Things learned while doing the port that are worth keeping.
 - **BASIC does not echo.** Typed characters are echoed by the host
   (KIM monitor, Apple `RDKEY`). The driver must echo in `INCHR`, but not CR:
   BASIC prints its own CR/LF after the line.
+- **On ComLynx the terminal sees its own keystrokes.** TX and RX share one
+  wire, so every byte the terminal sends is also received by the terminal.
+  Echoing serial input back over serial doubles it; the driver echoes serial
+  input only on the LCD/debugger, and mailbox input (which the terminal
+  never saw) on all three. Lower case typed on the terminal stays lower case
+  there, although BASIC receives upper case.
 - **`MEMORY SIZE?` with an empty answer probes RAM upward** by writing
   `$55`/`$AA` — fatal on memory mapped hardware. Answer it.
 - **`ROMSW=1` still emits page zero bytes** (`JMP INIT`, `CHRGET`, `RNDX`).
