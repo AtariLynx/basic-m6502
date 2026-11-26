@@ -22,6 +22,15 @@ Things learned while doing the port that are worth keeping.
 - **BASIC does not echo.** Typed characters are echoed by the host
   (KIM monitor, Apple `RDKEY`). The driver must echo in `INCHR`, but not CR:
   BASIC prints its own CR/LF after the line.
+- **Break = control-C in `ISCNTC`, nothing else.** MS BASIC has no other
+  break hook; `INLIN` drops ^C (`CMP #32 / BCC INLINC`), so a break can only
+  happen between statements. `STOP` expects to be entered from `ISCNTC`
+  (it pops `NEWSTT`'s return address), never from inside `INCHR`.
+- **The `JOY_` equates assume `LEFTHAND`.** `harddefs.i` defines
+  `JOY_DOWN=$80`, `JOY_UP=$40`, `JOY_RIGHT=$20`, `JOY_LEFT=$10`. Those are
+  only right when `SPRSYS` has `LEFTHAND` set, which the SDK's `INITSYS`
+  macro does ("the equates have been defined to prefer this"). Without it
+  both axes are mirrored. The boot ROM does not set it; write it yourself.
 - **On ComLynx the terminal sees its own keystrokes.** TX and RX share one
   wire, so every byte the terminal sends is also received by the terminal.
   Echoing serial input back over serial doubles it; the driver echoes serial

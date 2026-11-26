@@ -28,8 +28,11 @@
   pasted text with flow control (XON/XOFF).
 - **Flow control**: send XOFF when the ring buffer is nearly full and XON
   when drained, so terminal pastes of any size work.
-- **Status line** on the LCD (baud, RX overflows, free memory) and a
-  key-driven on-screen keyboard as a fallback when no terminal is attached.
+- **Status line** on the LCD (baud, RX overflows, free memory).
+- **On-screen keyboard**: a shift/lower case page and a short click on key
+  presses.
+- **Break during `INPUT`**: Option 2 only acts at statement boundaries;
+  while `INPUT` waits, BASIC's own way out is an empty line.
 - **62500 baud** option selectable by holding a button at start-up.
 - **Lynx specific statements/functions** through `USR()`/`POKE` helpers:
   joystick reading (`PEEK(64688)` works already since `JOYSTICK` is memory

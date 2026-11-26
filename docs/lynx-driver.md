@@ -10,7 +10,8 @@ equates). It provides:
 2. the BASIC I/O hooks `OUTCH`, `CQINCH`, `ISCNTC`, `CZGETL`,
 3. the ComLynx serial driver,
 4. the LCD text console,
-5. the Gearlynx debug output mirror and the debugger input mailbox.
+5. the Gearlynx debug output mirror and the debugger input mailbox,
+6. the on-screen keyboard (`src/keyboard.src`, included by `basic.src`).
 
 ## Start-up (`Start`, at `$0400`)
 
@@ -36,7 +37,7 @@ first byte of the image. It:
 | --- | --- | --- |
 | `OUTCH` | `OUTDO` for every output character | A = character; preserve A, X, Y. Bit 7 is stripped (error codes end with a bit-7-set character). |
 | `CQINCH` | `INCHR` ← `INLIN` (line input) | wait for a character, return it in A; preserve X (the line index) and Y |
-| `ISCNTC` | `NEWSTT`, before every statement | if a control-C is pending, consume it and jump into BASIC's `STOP` logic with Z=1, C=1 (exactly what the Apple II version does by falling through `CMPI $83` into `STOP:`); otherwise return |
+| `ISCNTC` | `NEWSTT`, before every statement | if Option 2 / the BREAK key was pressed (`KbdBreak`) or a control-C is pending, consume it and jump into BASIC's `STOP` logic with Z=1, C=1 (exactly what the Apple II version does by falling through `CMPI $83` into `STOP:`); otherwise return |
 | `CZGETL` | `GET` statement | return a pending character in A or 0, never wait, no echo |
 
 `CQINCH` also implements the terminal conveniences: BS (`$08`) and DEL
@@ -94,11 +95,74 @@ is waiting for input.
   per glyph (two 4-pixel rows per byte). A 4 pixel row is exactly 2 display
   bytes, so glyphs are drawn with a 16 entry expansion table and no
   shifting (`ConDraw`).
-- `ConPut` handles CR (column 0), LF (`ConNewline`, scrolls at row 17 by
-  moving 30 pages up and clearing the last row), BS, ignores other control
-  characters, and wraps lazily after 40 characters.
-- A block cursor (glyph 127) is shown while waiting for input.
+- `ConPut` handles CR (column 0), LF (`ConNewline`, scrolls when the cursor
+  passes row `ConRows`-1), BS, ignores other control characters, and wraps
+  lazily after 40 characters.
+- `ConScroll` moves rows 1..`ConRows`-1 up one row (`CopyRow`, 480 bytes per
+  row) and clears row `ConRows`-1 (`ClearRows`). `ConRows` is 17 normally
+  and 11 while the on-screen keyboard is shown, so the keyboard below is
+  never scrolled.
+- `ConDraw` draws inverted when `ConInv=$0F`: the nibble pattern is EORed
+  before expansion. The 4×6 cell includes its spacing, so adjacent inverted
+  cells form a solid bar (used for the selected key).
+- A block cursor (glyph 127) is shown while waiting for input. Glyphs
+  128–131 are the keyboard's SPACE, DELETE, RETURN and BREAK key symbols;
+  BASIC never prints them (`OUTCH` strips bit 7).
 - Palette: colour 0 dark blue background, colour 1 white text.
+
+## On-screen keyboard (`src/keyboard.src`)
+
+For use without a terminal. Inspired by the 8bit-Unity Lynx soft keyboard
+(`unity/targets/lynx/keyboard.c`: a 13×4 grid, D-pad cursor, A types, B
+deletes), but drawn with the console's own font into the display buffer
+instead of with Suzy sprites.
+
+```
+ row 10  OK                              ← console ends here (ConRows = 11)
+ row 11    A:TYPE B:DEL OPT1:HIDE OPT2:BREAK
+ row 12   1  2  3  4  5  6  7  8  9  0  -  +  =
+ row 13   Q  W  E  R  T  Y  U  I  O  P  (  )  *
+ row 14   A  S  D  F  G  H  J  K  L  :  ;  "  $
+ row 15   Z  X  C  V  B  N  M  ,  .  /  ?  ^  '
+ row 16   !  #  %  &  <  >  @  [  ]  ␣  ←  ↵  ✕   (space, delete, return, break)
+```
+
+- **Option 1** toggles it (`KbdToggle`). `KbdShow` first scrolls the
+  console until the cursor row is above row 11, so the line being typed
+  stays visible, then sets `ConRows = 11` and draws the help line and the
+  keys. `KbdHide` clears rows 11–16 and restores `ConRows = 17`.
+- **D-pad** moves the selection with wrap-around at the edges, auto-repeat
+  after 18 frames, then every 5 frames. Only the old and the new key are
+  redrawn. Each key is 3 columns (" X "); the selected one is inverted.
+- **A** types the selected key, **B** is a delete shortcut (BS, which
+  `CQINCH` turns into BASIC's `_`).
+- **Option 2** (keyboard shown or not) and the keyboard's BREAK key break a
+  running program, see below.
+- **Timing**: the vertical blank interrupt (timer 2, `ENABLE_INT` added to
+  the display timer set-up) increments `Frames`. `KbdPoll` samples
+  `JOYSTICK` only when `Frames` has changed, computes the newly pressed
+  buttons (`KbdEdge`), and acts on them. It preserves X and Y.
+- **Where it is polled**: `CQINCH` (while waiting for a key), `CZGETL`
+  (`GET`) and `ISCNTC` (before every statement, so Option 1 and BREAK work
+  while a program runs). Not in `GetChar`/`PeekChar` themselves, so a
+  peek and the following get always see the same character.
+- **Input path**: the typed key is left in `KbdChar`, the lowest priority
+  source of `GetChar` (after the mailbox and the serial buffer). It clears
+  `InSrc`, so the echo also goes to the serial port: a connected terminal
+  shows what was typed on the Lynx.
+- **Break**: MS BASIC's only break mechanism is control-C seen by
+  `ISCNTC` before a statement: it jumps to `STOP` with Z=1, C=1, which
+  prints `BREAK IN nnn`, saves the position for `CONT` and returns to `OK`.
+  Option 2 and the BREAK key set `KbdBreak`; `ISCNTC` checks it before it
+  peeks at the input buffers and then takes exactly that path. A flag
+  rather than a queued ^C because `ISCNTC` only looks at the *first*
+  pending character, so a stray byte in the serial buffer would hide it.
+  `CQINCH` clears the flag while it waits for input: at the `OK` prompt or
+  in `INPUT` there is no statement boundary to break at (`INLIN` ignores
+  ^C too), and a stale flag would otherwise stop the next `RUN` at once.
+- **Joypad orientation**: `Start` writes `LEFTHAND` to `SPRSYS` like the
+  SDK's `INITSYS` macro; the `JOY_` equates of `harddefs.i` assume it (see
+  [insights](insights.md)).
 
 ## Debugger integration
 

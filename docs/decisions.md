@@ -143,3 +143,28 @@ The Lynx sources include `6502:include/harddefs.i` like the SDK examples.
 Only that file (and nothing else from the SDK) is copied into
 `src/include`, so the build has no network dependency and the SDK's
 directory naming is preserved through the `6502:` vamos volume.
+
+## D16 — On-screen keyboard drawn with the console font (User)
+
+Option 1 toggles a 13×5 key grid in the bottom six text rows (a help line
+plus five key rows), operated with the D-pad, A (type) and B (delete),
+modelled on the 8bit-Unity Lynx soft keyboard but not taken from it. The
+keys are glyphs of the console font drawn straight into the display buffer
+and the selection is shown inverted, so no Suzy sprite engine set-up or
+sprite data is needed. Special keys (space, delete, return, break) got four
+extra glyphs (128–131) so every key is one cell and navigation is a plain
+grid. While the keyboard is shown, the console shrinks to the 11 rows above
+it (`ConRows`) and is scrolled up first so the input line stays visible.
+Buttons are sampled once per frame (vertical blank interrupt counter); the
+keyboard is polled from the BASIC hooks, including `ISCNTC`, so BREAK and
+Option 1 also work while a program runs. Keyboard input is echoed to the
+serial port as well, since the terminal did not see it.
+
+## D17 — Option 2 breaks a running program (User)
+
+Option 2 uses BASIC's own break mechanism: `ISCNTC` behaves as if control-C
+was typed (`CMP #3` → `JMP STOP`), so `BREAK IN nnn` and `CONT` work as
+usual. It works whether the on-screen keyboard is shown or not, and the
+keyboard's BREAK key uses the same `KbdBreak` flag, which `ISCNTC` checks
+before the input buffers so pending input cannot hide it. A press while
+BASIC waits for input is discarded rather than kept for the next program.

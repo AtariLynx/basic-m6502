@@ -117,6 +117,22 @@ Temp1		.DS	1
 StrPtr		.DS	2		; string printing
 InSrc		.DS	1		; bit 7 set: last GetChar came from the serial port
 InRaw		.DS	1		; CQINCH: the character as received
+ConRows		.DS	1		; console rows in use (fewer with the keyboard)
+ConInv		.DS	1		; $0F: ConDraw draws inverted, else $00
+Frames		.DS	1		; incremented by the vertical blank interrupt
+KbdOn		.DS	1		; bit 7 set: on-screen keyboard shown
+KbdRow		.DS	1		; selected key
+KbdCol		.DS	1
+KbdR		.DS	1		; key being drawn
+KbdC		.DS	1
+KbdPrev		.DS	1		; JOYSTICK as sampled last frame
+KbdEdge		.DS	1		; buttons pressed since last frame
+KbdFrame	.DS	1		; Frames value of the last sample
+KbdRep		.DS	1		; D-pad auto-repeat count down
+KbdChar		.DS	1		; typed key waiting for GetChar, 0 if none
+KbdBreak	.DS	1		; nonzero: Option 2 / BREAK key, for ISCNTC
+KbdSave		.DS	2		; ConX/ConY while drawing the keyboard
+KbdTmp		.DS	1
 
 	#IF *>$FF
 		.ECHO	"ERROR: Lynx driver page zero variables overflow page zero"
@@ -143,6 +159,11 @@ Start
 		;------	Hardware mapped in, RAM in the ROM and vector spaces
 		LDA	#VECTOR_SPACE+ROM_SPACE
 		STA	MAPCTL
+
+		;------	As the SDK's INITSYS: the JOY_ equates in harddefs.i assume
+		;------	LEFTHAND (the hardware swaps the D-pad lines with it)
+		LDA	#LEFTHAND
+		STA	SPRSYS
 
 		;------	Interrupt vectors
 		LDA	#<IrqHandler
@@ -172,12 +193,14 @@ Start
 		STA	TIMER0+TIM_CONTROLA
 		LDA	#$68
 		STA	TIMER2+TIM_BACKUP
-		LDA	#ENABLE_RELOAD+ENABLE_COUNT+AUD_LINKING
-		STA	TIMER2+TIM_CONTROLA
+		LDA	#ENABLE_INT+ENABLE_RELOAD+ENABLE_COUNT+AUD_LINKING
+		STA	TIMER2+TIM_CONTROLA	; vertical blank interrupt: Frames
 		LDA	#$29
 		STA	PBKUP
 
 		;------	Display buffer and mode
+		LDA	#CON_ROWS
+		STA	ConRows
 		JSR	ConClear
 		LDA	#<DISPBUF
 		STA	DISPADRL
@@ -229,6 +252,8 @@ Banner		.BY	13,10
 		.AS	"MICROSOFT BASIC M6502 8K V1.1"
 		.BY	13,10
 		.AS	"ATARI LYNX PORT - COMLYNX 9600 BAUD 8N1"
+		.BY	13,10
+		.AS	"OPTION 1: KEYBOARD  OPTION 2: BREAK"
 		.BY	13,10,0
 
 * ===========================================================================
@@ -287,7 +312,9 @@ CQINCH
 		PHX
 		PHY
 		JSR	CursorOn
-.0		JSR	GetChar
+.0		JSR	KbdPoll
+		STZ	KbdBreak		; no program statement to break here
+		JSR	GetChar
 		BCC	.0
 		STA	InRaw
 		JSR	CursorOff
@@ -380,6 +407,7 @@ SerStr
 CZGETL
 * ----------------------------------------------------------------------------
 * "GET": return the next pending character in A without waiting, 0 if none.
+		JSR	KbdPoll
 		JSR	GetChar
 		BCS	.0
 		LDA	#0
@@ -391,8 +419,18 @@ ISCNTC
 * Called by BASIC before every statement.  If a control-C is pending, take
 * it and fall into BASIC's STOP logic exactly like the Apple II driver does.
 * Any other pending character is left in the buffer (for INPUT/GET).
+* Option 2 and the keyboard's BREAK key raise KbdBreak, which is checked
+* first: it does not depend on what else is waiting in the input buffers.
 		PHX
-		JSR	PeekChar
+		JSR	KbdPoll			; Option 1/2 and the keyboard while running
+		LDA	KbdBreak
+		BEQ	.1
+		STZ	KbdBreak
+		PLX
+		LDA	#3			; as if control-C was typed
+		CMP	#3			; Z=1, C=1 for STOP
+		JMP	STOP
+.1		JSR	PeekChar
 		BCC	.0
 		CMP	#3
 		BNE	.0
@@ -413,7 +451,9 @@ ISCNTC
 GetChar
 * ----------------------------------------------------------------------------
 * Return the next input character in A with C=1, or C=0 if none is pending.
-* The debugger mailbox has priority over the serial receive buffer.  Uses X.
+* The debugger mailbox has priority over the serial receive buffer, the
+* on-screen keyboard comes last.  Uses X.  (KbdPoll is called by the hooks,
+* not here, so PeekChar and GetChar always agree.)
 		LDA	MAILLEN
 		BEQ	.1
 		LDX	MAILIDX
@@ -437,7 +477,13 @@ GetChar
 		ROR	InSrc			; bit 7 = 1: from the serial port
 		SEC
 		RTS
-.2		CLC
+.2		LDA	KbdChar
+		BEQ	.3
+		STZ	KbdChar
+		STZ	InSrc			; not seen by the terminal: echo it
+		SEC
+		RTS
+.3		CLC
 		RTS
 
 
@@ -456,7 +502,11 @@ PeekChar
 		LDA	RXBUF,X
 		SEC
 		RTS
-.2		CLC
+.2		LDA	KbdChar
+		BEQ	.3
+		SEC
+		RTS
+.3		CLC
 		RTS
 
 
@@ -521,12 +571,17 @@ SerPut
 
 IrqHandler
 * ----------------------------------------------------------------------------
-* The only interrupt source we enable is the UART receiver.  Received bytes
-* go into the ring buffer at RXBUF.  Both UART interrupts are level
-* sensitive: read SERDAT (drops RXRDY) before acknowledging in INTRST.
+* Two sources are enabled: the vertical blank (timer 2) counts Frames for
+* the on-screen keyboard, the UART receiver puts bytes into the ring buffer
+* at RXBUF.  Both UART interrupts are level sensitive: read SERDAT (drops
+* RXRDY) before acknowledging in INTRST.
 		PHA
 		PHX
 		LDA	INTSET
+		AND	#VERTICAL_INT
+		BEQ	.0
+		INC	Frames
+.0		LDA	INTSET
 		AND	#SERIAL_INT
 		BEQ	.3
 		LDA	SERCTL
@@ -546,12 +601,11 @@ IrqHandler
 		STA	SERCTL
 		LDA	#SERIAL_INT
 		STA	INTRST
-		PLX
-		PLA
-		RTI
-.3		LDA	INTSET			; not ours: acknowledge whatever it was
+.3		LDA	INTSET			; vertical blank and anything unexpected
+		AND	#$FF-SERIAL_INT
+		BEQ	.4
 		STA	INTRST
-		PLX
+.4		PLX
 		PLA
 NmiHandler	RTI
 
@@ -620,7 +674,7 @@ ConNewline
 		STZ	ConX
 		INC	ConY
 		LDA	ConY
-		CMP	#CON_ROWS
+		CMP	ConRows
 		BCC	.0
 		DEC	ConY
 		JMP	ConScroll
@@ -648,10 +702,12 @@ CursorOff
 
 ConDraw
 * ----------------------------------------------------------------------------
-* Draw the character in A at (ConX, ConY).  Uses A, X, Y.
+* Draw the character in A at (ConX, ConY), inverted when ConInv=$0F (the
+* 4x6 cell includes its spacing, so inverted cells join into a bar).
+* Uses A, X, Y.
 		SEC
 		SBC	#FONT_FIRST
-		CMP	#96
+		CMP	#FONT_COUNT
 		BCC	.0
 		LDA	#'?'-FONT_FIRST
 .0		STA	Temp0			; glyph index * 3 + Font4x6
@@ -698,7 +754,8 @@ ConDraw
 		JSR	.3
 		PLA
 		AND	#$0F
-.3		TAX				; X = 4 pixel row pattern
+.3		EOR	ConInv
+		TAX				; X = 4 pixel row pattern
 		LDY	#0
 		LDA	ExpandA,X
 		STA	(ConPtr),Y
@@ -716,7 +773,8 @@ ConDraw
 
 ConScroll
 * ----------------------------------------------------------------------------
-* Move text rows 1..CON_ROWS-1 up one row and clear the last row.
+* Move text rows 1..ConRows-1 up one row and clear row ConRows-1.  The rows
+* below (the on-screen keyboard) are left alone.  Uses A, X, Y.
 		LDA	#<{DISPBUF+CON_ROWBYTES}
 		STA	SrcPtr
 		LDA	#>{DISPBUF+CON_ROWBYTES}
@@ -725,7 +783,38 @@ ConScroll
 		STA	DstPtr
 		LDA	#>DISPBUF
 		STA	DstPtr+1
-		LDX	#{CON_ROWBYTES*{CON_ROWS-1}}/256	; 7680 bytes = 30 pages
+		LDX	ConRows
+		DEX
+.0		JSR	CopyRow
+		DEX
+		BNE	.0
+		LDX	#1			; DstPtr now points at the last row
+		; fall into ClearRows
+
+
+ClearRows
+* ----------------------------------------------------------------------------
+* Clear X text rows starting at DstPtr (X > 0).  Uses A, X, Y.
+.0		LDY	#0
+		TYA
+.1		STA	(DstPtr),Y
+		INY
+		BNE	.1
+		INC	DstPtr+1
+.2		STA	(DstPtr),Y
+		INY
+		CPY	#CON_ROWBYTES-256
+		BNE	.2
+		JSR	NextRowDst
+		DEX
+		BNE	.0
+		RTS
+
+
+CopyRow
+* ----------------------------------------------------------------------------
+* Copy one text row (480 bytes) from SrcPtr to DstPtr and advance both.
+* Uses A, Y; preserves X.
 		LDY	#0
 .0		LDA	(SrcPtr),Y
 		STA	(DstPtr),Y
@@ -733,18 +822,29 @@ ConScroll
 		BNE	.0
 		INC	SrcPtr+1
 		INC	DstPtr+1
-		DEX
-		BNE	.0
-		; DstPtr now points at the last row
-		LDX	#CON_ROWBYTES/256+1	; 480 bytes = 1 page + 224
-		LDA	#0
-.1		STA	(DstPtr),Y
+.1		LDA	(SrcPtr),Y
+		STA	(DstPtr),Y
 		INY
+		CPY	#CON_ROWBYTES-256
 		BNE	.1
+		CLC
+		LDA	SrcPtr
+		ADC	#CON_ROWBYTES-256
+		STA	SrcPtr
+		BCC	NextRowDst
+		INC	SrcPtr+1
+		; fall into NextRowDst
+
+NextRowDst
+* ----------------------------------------------------------------------------
+* Add the rest of a row (224 bytes, the page was already added) to DstPtr.
+		CLC
+		LDA	DstPtr
+		ADC	#CON_ROWBYTES-256
+		STA	DstPtr
+		BCC	.0
 		INC	DstPtr+1
-		DEX
-		BNE	.1
-		RTS
+.0		RTS
 
 
 ConClear
@@ -816,6 +916,7 @@ PalGreen	.BY	$00,$0F,$08,$00,$00,$00,$00,$00
 PalBlueRed	.BY	$10,$8F,$88,$00,$00,$00,$00,$00
 		.BY	$00,$00,$00,$00,$00,$00,$00,$00
 
+		.IN	keyboard.src
 		.IN	font4x6.src
 
 	#IF *>ROMLOC

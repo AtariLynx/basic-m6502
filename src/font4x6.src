@@ -3,11 +3,12 @@
 * ===========================================================================
 *
 * GENERATED FILE - DO NOT EDIT.  Produced by tools/lynx/mkfont.py.
-* 96 glyphs (ASCII 32..127), 3 bytes each: two 4-bit rows per byte, row 0 in
+* 100 glyphs (ASCII 32..127, keyboard symbols 128..131), 3 bytes each: two 4-bit rows per byte, row 0 in
 * the high nibble of byte 0; bit 3 of a nibble is the left-most pixel.
 * ===========================================================================
 
 FONT_FIRST	.EQ	32
+FONT_COUNT	.EQ	100
 FONT_BYTES	.EQ	3
 
 Font4x6
@@ -108,3 +109,7 @@ Font4x6
 	.BY	$C4,$24,$C0	; 125 }
 	.BY	$04,$A0,$00	; 126 ~
 	.BY	$EE,$EE,$E0	; 127 del
+	.BY	$00,$0A,$E0	; 128 key space
+	.BY	$48,$E8,$40	; 129 key delete
+	.BY	$22,$AE,$80	; 130 key return
+	.BY	$EA,$4A,$E0	; 131 key break

@@ -6,7 +6,8 @@ by the Lynx LCD text console of the BASIC port.
 Each glyph is stored as 3 bytes: rows 0/1 in byte 0 (row 0 in the high
 nibble), rows 2/3 in byte 1, row 4 in the high nibble of byte 2.  Bit 3 of a
 nibble is the left-most pixel.  The driver expands nibbles to 4bpp display
-bytes with a 16-entry table.  The glyph set covers ASCII 32..127.
+bytes with a 16-entry table.  The glyph set covers ASCII 32..127 plus four
+on-screen keyboard symbols at 128..131 (space, delete, return, break).
 """
 import sys
 
@@ -107,7 +108,16 @@ GLYPHS = {
     '}': ["##.", ".#.", "..#", ".#.", "##."],
     '~': ["...", ".#.", "#.#", "...", "..."],
     '\x7f': ["###", "###", "###", "###", "###"],   # DEL: solid block (cursor)
+    # on-screen keyboard key symbols (drawn directly, never printed by BASIC)
+    '\x80': ["...", "...", "...", "#.#", "###"],   # space bar
+    '\x81': [".#.", "#..", "###", "#..", ".#."],   # delete: left arrow
+    '\x82': ["..#", "..#", "#.#", "###", "#.."],   # return
+    '\x83': ["###", "#.#", ".#.", "#.#", "###"],   # break (control-C)
 }
+
+EXTRA_NAMES = {127: "del", 128: "key space", 129: "key delete",
+               130: "key return", 131: "key break"}
+FONT_LAST = 131
 
 HEADER = """\
 * ===========================================================================
@@ -115,11 +125,12 @@ HEADER = """\
 * ===========================================================================
 *
 * GENERATED FILE - DO NOT EDIT.  Produced by tools/lynx/mkfont.py.
-* 96 glyphs (ASCII 32..127), 3 bytes each: two 4-bit rows per byte, row 0 in
+* 100 glyphs (ASCII 32..127, keyboard symbols 128..131), 3 bytes each: two 4-bit rows per byte, row 0 in
 * the high nibble of byte 0; bit 3 of a nibble is the left-most pixel.
 * ===========================================================================
 
 FONT_FIRST	.EQ	32
+FONT_COUNT	.EQ	100
 FONT_BYTES	.EQ	3
 
 Font4x6
@@ -137,18 +148,18 @@ def row_bits(row):
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "src/font4x6.src"
     lines = [HEADER]
-    for code in range(32, 128):
+    for code in range(32, FONT_LAST + 1):
         ch = chr(code)
         rows = GLYPHS.get(ch)
         if rows is None:
             raise SystemExit("missing glyph for %r" % ch)
         bits = [row_bits(r) for r in rows] + [0]
         b = [bits[0] << 4 | bits[1], bits[2] << 4 | bits[3], bits[4] << 4 | bits[5]]
-        name = ch if 33 <= code < 127 else ("space" if code == 32 else "del")
+        name = ch if 33 <= code < 127 else ("space" if code == 32 else EXTRA_NAMES[code])
         lines.append("\t.BY\t$%02X,$%02X,$%02X\t; %3d %s" % (b[0], b[1], b[2], code, name))
     with open(out, "w", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
-    print("wrote %s (%d glyphs)" % (out, 96))
+    print("wrote %s (%d glyphs)" % (out, FONT_LAST + 1 - 32))
 
 
 if __name__ == "__main__":
