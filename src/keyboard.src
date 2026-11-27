@@ -8,8 +8,8 @@
 * the line being typed stays visible.  The D-pad moves the selection (with
 * auto-repeat), A types the selected key, B deletes.  Typed keys are handed
 * to BASIC through KbdChar, the lowest priority input source of GetChar.
-* Option 2 (shown or not) and the BREAK key set KbdBreak, which ISCNTC turns
-* into BASIC's control-C STOP.
+* The BREAK key sets KbdBreak, which ISCNTC turns into BASIC's control-C
+* STOP.
 *
 * The buttons are sampled once per frame: KbdPoll does nothing until the
 * vertical blank interrupt has advanced Frames.  KbdPoll is called from the
@@ -60,10 +60,7 @@ KbdPoll
 		STX	KbdPrev
 
 		LDA	KbdEdge			; BIT # tests keep A = edges
-		BIT	#OPTION2_BUTTON		; break, keyboard shown or not
-		BEQ	.0
-		STA	KbdBreak
-.0		BIT	#OPTION1_BUTTON
+		BIT	#OPTION1_BUTTON
 		BEQ	.1
 		JSR	KbdToggle
 		BRA	.9
@@ -76,7 +73,7 @@ KbdPoll
 .2		BIT	#A_BUTTON
 		BEQ	.3
 		JSR	KbdCode
-		CMP	#3			; the BREAK key: same as Option 2
+		CMP	#3			; the BREAK key: break, not typed
 		BNE	.20
 		STA	KbdBreak
 		.BY	$2C			; (skip the STA)
@@ -274,5 +271,5 @@ KbdRowBase	.BY	0,KBD_COLS,2*KBD_COLS,3*KBD_COLS,4*KBD_COLS
 KbdSpecial	.BY	32,8,13,3		; space, BS, CR, control-C
 
 * Help line, drawn from column 0: centred by its leading spaces
-KbdHelp		.AS	"   A:TYPE B:DEL OPT1:HIDE OPT2:BREAK"
+KbdHelp		.AS	"       A:TYPE  B:DELETE  OPT1:HIDE"
 KBD_HELPLEN	.EQ	*-KbdHelp

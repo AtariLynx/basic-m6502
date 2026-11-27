@@ -9,8 +9,8 @@ directory after the 410 byte boot block:
 | --- | --- |
 | `$0000`–`$0199` | Boot block: 154 + 256 bytes, two RSA encrypted frames (zeros in `basic.rom`) |
 | `$019A`–`$01A9` | Directory: 2 entries × 8 bytes (`page, offset(2), flag, dest(2), size(2)`) |
-| `$01AA`– | File 0: title screen, 55 bytes, loaded to `$2400` |
-| `$01E1`– | File 1: driver + BASIC, 11306 bytes, loaded to `$0400`, which is also the entry point |
+| `$01AA`– | File 0: boot screen, 8424 bytes, loaded to `$2400` |
+| page `$11`– | File 1: driver + BASIC, about 11.3 KB, loaded to `$0400`, which is also the entry point |
 
 The directory layout is the one from the SDK's `cartdefs.i`; `ROM_HEADER_SIZE`
 is 410 like the encryption kit's `cartdefs.i`. HandyROM reads
@@ -18,8 +18,13 @@ is 410 like the encryption kit's `cartdefs.i`. HandyROM reads
 know `#IFNDEF`).
 
 File 0 is what the boot ROM shows while the boot block verifies the
-cartridge: 32 palette bytes and a sprite chain; `title.src` uses one 1-bpp
-sprite stretched to 160×102 to paint the screen dark blue. The boot block
+cartridge: 32 palette bytes and a sprite chain. `title.src` uses one literal
+4-bpp background sprite of 160×102 pixels (a 6502 chip on a circuit board
+with the title below it). `tools/lynx/mktitle.py` draws the picture and
+writes its palette (`titlepal.src`) and pixels (`titleimg.src`); each line
+carries one zero pad byte, whose two pixels fall right of the screen. File
+0 is overwritten after the picture is drawn (the boot block's S-box lives
+at `$2400`), so its size does not matter beyond ROM space. The boot block
 requires file 0 at or above `$2400` and file 1 at or above `$0400` (the
 boot screen is rendered at `$0400`–`$23FF` while the loader runs).
 

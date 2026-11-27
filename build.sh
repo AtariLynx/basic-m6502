@@ -25,6 +25,9 @@ python3 tools/lynx/m10toasm.py m6502.asm src/m6502.src
 echo "== generate font"
 python3 tools/lynx/mkfont.py src/font4x6.src
 
+echo "== generate boot screen"
+python3 tools/lynx/mktitle.py src/titlepal.src src/titleimg.src
+
 echo "== assemble basic.src"
 HANDY_CWD=src: "$RUN" asm basic.src +Obuild:basic.bin +Lbuild:basic.lst +Sbuild:basic.hsym
 python3 tools/lynx/sym2txt.py build/basic.hsym build/basic.sym

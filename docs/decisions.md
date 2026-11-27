@@ -162,12 +162,15 @@ keyboard is polled from the BASIC hooks, including `ISCNTC`, so BREAK and
 Option 1 also work while a program runs. Keyboard input is echoed to the
 serial port as well, since the terminal did not see it.
 
-## D17 — Option 2 breaks a running program (User)
+## D17 — The BREAK key breaks a running program (User)
 
-Option 2 uses BASIC's own break mechanism: `ISCNTC` behaves as if control-C
+*Revised:* Option 2 originally did this too; it is now reserved for the
+save/load menu (D19), and breaking needs the keyboard's BREAK key (or ^C
+from the terminal).
+
+The BREAK key uses BASIC's own break mechanism: `ISCNTC` behaves as if control-C
 was typed (`CMP #3` → `JMP STOP`), so `BREAK IN nnn` and `CONT` work as
-usual. It works whether the on-screen keyboard is shown or not, and the
-keyboard's BREAK key uses the same `KbdBreak` flag, which `ISCNTC` checks
+usual. It sets the `KbdBreak` flag, which `ISCNTC` checks
 before the input buffers so pending input cannot hide it. A press while
 BASIC waits for input is discarded rather than kept for the next program.
 

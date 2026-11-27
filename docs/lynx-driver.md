@@ -134,7 +134,7 @@ instead of with Suzy sprites.
 
 ```
  row 10  OK                              ← console ends here (ConRows = 11)
- row 11    A:TYPE B:DEL OPT1:HIDE OPT2:BREAK
+ row 11         A:TYPE  B:DELETE  OPT1:HIDE
  row 12   1  2  3  4  5  6  7  8  9  0  -  +  =
  row 13   Q  W  E  R  T  Y  U  I  O  P  (  )  *
  row 14   A  S  D  F  G  H  J  K  L  :  ;  "  $
@@ -153,8 +153,8 @@ instead of with Suzy sprites.
   `KbdGlyphs[KbdRowBase[row] + column]`.
 - **A** types the selected key, **B** is a delete shortcut (BS, which
   `CQINCH` turns into BASIC's `_`).
-- **Option 2** (keyboard shown or not) and the keyboard's BREAK key break a
-  running program, see below.
+- The keyboard's **BREAK** key breaks a running program, see below.
+  Option 2 no longer breaks; it is reserved for the save/load menu.
 - **Timing**: the vertical blank interrupt (timer 2, `ENABLE_INT` added to
   the display timer set-up) increments `Frames`. `KbdPoll` samples
   `JOYSTICK` once when `Frames` has changed, computes the newly pressed
@@ -170,7 +170,7 @@ instead of with Suzy sprites.
 - **Break**: MS BASIC's only break mechanism is control-C seen by
   `ISCNTC` before a statement: it jumps to `STOP` with Z=1, C=1, which
   prints `BREAK IN nnn`, saves the position for `CONT` and returns to `OK`.
-  Option 2 and the BREAK key set `KbdBreak`; `ISCNTC` tests and clears it
+  The BREAK key sets `KbdBreak`; `ISCNTC` tests and clears it
   with one `TRB` before it peeks at the input buffers and then takes exactly that path. A flag
   rather than a queued ^C because `ISCNTC` only looks at the *first*
   pending character, so a stray byte in the serial buffer would hide it.
