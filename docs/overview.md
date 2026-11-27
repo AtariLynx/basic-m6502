@@ -61,7 +61,7 @@ python3 tools/lynx/glmcp.py screen lcd.png            # the LCD console
 ```
 
 On hardware: flash `build/basic.lnx` to a flash cartridge, connect a terminal
-at **9600 baud, 8 data bits, no parity, 1 stop bit**, power on.
+at **9600 baud, 8M1** (8 data bits, mark parity, 1 stop bit), power on.
 
 ## Memory map
 

@@ -138,7 +138,7 @@ Commodore 64. Output is limited by the serial line (≈ 870 characters/s).
   plus ground and +5 V. Use a ComLynx-to-TTL-serial adapter (the TTL `TX`
   must be open collector / diode-isolated onto the data line, `RX` reads the
   line) and a 5 V tolerant USB serial adapter.
-- Terminal: **9600 baud, 8 data bits, no parity, 1 stop bit**, no flow
+- Terminal: **9600 baud, 8 data bits, mark parity, 1 stop bit** (8M1), no flow
   control. Local echo *off*: the adapter wires the terminal's TX and RX onto
   the same line, so the terminal already receives what it sends, and the
   Lynx therefore does not echo serial input back (it would appear twice).

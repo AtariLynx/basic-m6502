@@ -66,8 +66,9 @@ Things learned while doing the port that are worth keeping.
 - **`TXOPEN` must always be set** (hardware powers up driving the line TTL
   high). The boot block sets it early for the same reason.
 - **11 bit frames, always.** With `PAREN=0` the 9th bit is the `PAREVEN`
-  value; set it to 1 so 8N1 terminals see a second stop bit, and accept
-  that the terminal's stop bit becomes the Lynx's 9th bit.
+  value; it is set to 1, a mark bit, so the terminal must use 8M1 (8N2
+  happens to match). An 8N1 terminal works for single keys but garbles
+  back to back characters: its next start bit falls in the Lynx's 9th bit.
 - **Display**: 80 bytes per line, left pixel in the high nibble, `DISPADR`
   = first byte of the buffer for a non flipped display, `DISPCTL=$0D`.
   Timer 0 (`$9E`/`$18`) and timer 2 (`$68`/`$1F`, linked) provide HBLANK/VBLANK

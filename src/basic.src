@@ -45,7 +45,7 @@ BAUD_BACKUP	.EQ	12
 BAUD_CLOCK	.EQ	AUD_1			; 1us timer clock
 
 * UART control value: transmitter open (open collector output enabled),
-* no parity, 9th bit sent as 1 so an 8N1 terminal sees a second stop bit,
+* no parity, 9th bit always sent as 1 (a mark bit: terminals use 8M1),
 * receive interrupts enabled.
 SER_CTL		.EQ	TXOPEN+PAREVEN+RXINTEN
 
@@ -748,7 +748,7 @@ Text
 Banner		.BY	13,10			; (lines fit the 40 column LCD)
 		.AS	"MICROSOFT BASIC M6502 8K V1.1"
 		.BY	13,10
-		.AS	"ATARI LYNX PORT - COMLYNX 9600 BAUD 8N1"
+		.AS	"ATARI LYNX PORT - COMLYNX 9600 BAUD 8M1"
 		.BY	13,10
 		.AS	"OPTION 1: KEYBOARD  OPTION 2: BREAK"
 		.BY	13,10,0

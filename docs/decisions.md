@@ -77,12 +77,14 @@ page zero so the driver can assert it does not overlap. Both are marked
 `;LYNX:` in `m6502.src`. Everything else BASIC needs (`OUTCH`, `ISCNTC`,
 `CZGETL`, `RAMLOC`) is an external symbol the driver defines.
 
-## D8 — Serial parameters: 9600 baud, 8N1 compatible (User)
+## D8 — Serial parameters: 9600 baud, 8M1 (User)
 
 Timer 4 backup 12 with a 1 µs clock gives 9615 baud. The UART always sends
 11 bits; with parity disabled the 9th bit is sent as the value of
-`PAREVEN`, which the driver sets to 1 so an 8N1 terminal sees it as a stop
-bit. 62500 baud (ComLynx native) is a one constant change (`BAUD_BACKUP`)
+`PAREVEN`, which the driver sets to 1: a mark bit, so the terminal is set
+to 8M1. 8N2 also matches the frame length, but the 11th bit is a data bit,
+not a second stop bit. 8N1 only works for single keystrokes: back to back
+10 bit frames are misread by the 11 bit receiver (garbled pasted lines). 62500 baud (ComLynx native) is a one constant change (`BAUD_BACKUP`)
 but needs an FTDI class adapter on the PC side.
 
 ## D9 — Discard the ComLynx loopback synchronously

@@ -74,8 +74,8 @@ puts them in N and V. The echo is `OutMode = InSrc`, `JSR OUTCH`.
   `BAUD_BACKUP=12` → 9615 baud. Timer 4 must not have `ENABLE_INT`: its
   interrupt bit *is* the UART interrupt.
 - **Format**: the Lynx always sends 11 bits. `SERCTL = TXOPEN+PAREVEN+RXINTEN`
-  (`$45`): parity disabled, 9th bit = 1 → looks like a second stop bit to an
-  8N1 terminal; an 8N1 terminal's stop bit is read as the 9th bit by the Lynx.
+  (`$45`): parity disabled, 9th bit = 1, a mark bit → terminal setting 8M1.
+  8N1 garbles back to back characters (10 bit frames into an 11 bit receiver).
   `TXOPEN` must be set by all code (hardware powers up driving the line).
 - **Transmit** (`SerPut`, preserves A): wait `TXRDY`, write `SERDAT`,
   then — because the wire loops every transmitted byte back into the
