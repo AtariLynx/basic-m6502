@@ -18,13 +18,16 @@ equates). It provides:
 The cartridge loader jumps to the load address of file 1, so `Start` is the
 first byte of the image. It:
 
-- sets `MAPCTL=$0C` (Suzy/Mikey mapped in, RAM in the ROM and vector spaces),
-  installs the IRQ/NMI/RESET vectors in RAM,
-- clears page zero `$00`–`$FE`,
-- programs the display timers (same values the boot ROM uses: timer 0 `$9E`/`$18`,
-  timer 2 `$68`/`$1F`, `PBKUP=$29`), clears the display buffer at `$DC00`,
-  sets `DISPADR` and `DISPCTL=$0D` (colour, 4 bpp, DMA on), loads the palette,
-- initialises the UART,
+- sets `MAPCTL=$0C` (Suzy/Mikey mapped in, RAM in the ROM and vector spaces)
+  and `SPRSYS=LEFTHAND`, copies the NMI/RESET/IRQ vectors (`Vectors`) to
+  `$FFFA`,
+- clears page zero,
+- writes the Mikey set-up from a table of (register offset, value) pairs
+  (`MikeyReg`/`MikeyVal`, `STA $FD00,Y`): the display timers (the boot ROM's
+  values: timer 0 `$9E`, timer 2 `$68` with the vertical blank interrupt,
+  `PBKUP=$29`), `DISPADR`, the UART baud timer and `SERCTL`, and finally
+  `DISPCTL=$0D` (colour, 4 bpp, DMA on); then flushes `SERDAT`,
+- loads the 32 palette registers and clears the console (`ClearAt`),
 - pre-loads the mailbox with the answers to BASIC's start-up questions
   (`56319␍␍`, see [decisions.md](decisions.md#d6)),
 - enables interrupts, prints the banner, and `JMP INIT`.
@@ -46,11 +49,13 @@ lower case letters are converted to upper case (BASIC 1.1 keywords are upper
 case only), and typed characters are echoed — MS BASIC expects the terminal
 or system to echo; it only prints its own CR/LF after a line.
 
-The echo depends on where the character came from (`GetChar` sets bit 7 of
-`InSrc` for serial input, clears it for mailbox input):
+The echo depends on where the character came from (`PeekChar` sets bit 7 of
+`InSrc` for serial input, clears it for mailbox and keyboard input). `OUTCH`
+has one output path with three sinks; `OutMode` (normally 0) leaves some
+out: bit 7 the serial port, bit 6 the LCD and debugger mirror. `BIT OutMode`
+puts them in N and V. The echo is `OutMode = InSrc`, `JSR OUTCH`.
 
-- **Serial input** is echoed only to the LCD and the debugger mirror
-  (`EchoCh` skips `SerPut`). The terminal's TX and RX are on the same ComLynx
+- **Serial input** is echoed only to the LCD and the debugger mirror. The terminal's TX and RX are on the same ComLynx
   wire, so it has already received — and displayed — its own character;
   sending it back would show it twice.
 - **Mailbox input** is echoed everywhere, like `OUTCH`, since the terminal
@@ -58,8 +63,10 @@ The echo depends on where the character came from (`GetChar` sets bit 7 of
 - **Delete** (`Rubout`): the LCD always gets `BS SPACE BS`. The terminal
   gets what completes the erase after what it already displayed of the key:
   `SPACE BS` after BS (its cursor already moved back), `BS SPACE BS` after
-  DEL (usually not displayed), `BS BS SPACE SPACE BS BS` after a typed `_`
-  (which printed itself).
+  DEL (usually not displayed), `BS BS SPACE SPACE BS BS SPACE BS` after a
+  typed `_` (which printed itself). The three strings overlap in one table
+  (`RubUL`, `RubAll`, `RubBS`), printed with `OutMode` $40 (serial only),
+  then $80 (LCD and debugger only).
 
 ## Serial (ComLynx)
 
@@ -70,17 +77,18 @@ The echo depends on where the character came from (`GetChar` sets bit 7 of
   (`$45`): parity disabled, 9th bit = 1 → looks like a second stop bit to an
   8N1 terminal; an 8N1 terminal's stop bit is read as the 9th bit by the Lynx.
   `TXOPEN` must be set by all code (hardware powers up driving the line).
-- **Transmit** (`SerPut`): wait `TXRDY`, write `SERDAT`, then — because the
-  wire loops every transmitted byte back into the receiver — wait for `RXRDY`
-  (time-out ≈ 6 ms) and read `SERDAT` to discard the echo, all with
-  interrupts disabled, then clear the UART error bits and the timer 4
-  interrupt flag.
-- **Receive** (`IrqHandler`): on `SERIAL_INT`, read `SERDAT` into the ring
-  buffer at `$0300` (`RxHead`/`RxTail`, 255 bytes usable; `RxOvf` counts
-  dropped bytes), write `SERCTL` with `RESETERR`, then acknowledge in
-  `INTRST`. Both UART interrupts are level sensitive, so `SERDAT` is read
-  *before* `INTRST` is written. Unexpected interrupts are acknowledged and
-  ignored.
+- **Transmit** (`SerPut`, preserves A): wait `TXRDY`, write `SERDAT`,
+  then — because the wire loops every transmitted byte back into the
+  receiver — wait for `RXRDY` (time-out ≈ 6 ms) and read `SERDAT` to discard
+  the echo, all with interrupts disabled, then clear the UART error bits and
+  the timer 4 interrupt flag.
+- **Receive** (`IrqHandler`): `INTSET` is read once and pushed. On
+  `SERIAL_INT` with `RXRDY`, `SERDAT` goes into the ring buffer at `$0300`
+  (`RxHead`/`RxTail`, 255 bytes usable; when full the byte is dropped and
+  `RxOvf` decremented), then `SERCTL` gets `RESETERR`. Finally everything
+  that was pending is acknowledged with one write to `INTRST`. Both UART
+  interrupts are level sensitive, so `SERDAT` is read *before* `INTRST` is
+  written. Unexpected interrupts are acknowledged and ignored.
 
 Collisions: ComLynx is half duplex. If the terminal sends while BASIC is
 printing, both bytes are corrupted (as on any ComLynx link). Type while BASIC
@@ -91,10 +99,17 @@ is waiting for input.
 - 160×102 pixels, 4 bits per pixel (80 bytes per line), single buffer at
   `$DC00`, `DISPADR` points at its first byte (non flipped display).
 - 3×5 glyphs in a 4×6 cell: 40 columns × 17 rows. The font
-  (`src/font4x6.src`, generated by `tools/lynx/mkfont.py`) stores 3 bytes
-  per glyph (two 4-pixel rows per byte). A 4 pixel row is exactly 2 display
-  bytes, so glyphs are drawn with a 16 entry expansion table and no
-  shifting (`ConDraw`).
+  (`src/font4x6.src`, generated by `tools/lynx/mkfont.py`) is stored as
+  three planes of 100 bytes (`Font01`, `Font23`, `Font45`: two 4-pixel rows
+  per byte), so `ConDrawAt` fetches with `LDA FontNN-FONT_FIRST,X`, X = the
+  character code: no multiply, no pointer. A 4 pixel row is exactly 2
+  display bytes, so glyphs are drawn with a 16 entry expansion table and no
+  shifting; the next pixel row is Y+80 (`TYA / ADC #79 / TAY`, the high
+  byte of `ConPtr` bumped on carry). Row addresses come from `RowLo`/`RowHi`.
+- `ConDraw` draws at the cursor, `ConDrawAt` at column X, row Y (the
+  keyboard uses it, so it never touches `ConX`/`ConY`). `CursorOn` and
+  `CursorOff` share one body with the `.BY $2C` (BIT abs) skip, the same
+  trick as `SKIP2` in `m6502.src`.
 - `ConPut` handles CR (column 0), LF (`ConNewline`, scrolls when the cursor
   passes row `ConRows`-1), BS, ignores other control characters, and wraps
   lazily after 40 characters.
@@ -133,15 +148,17 @@ instead of with Suzy sprites.
   keys. `KbdHide` clears rows 11–16 and restores `ConRows = 17`.
 - **D-pad** moves the selection with wrap-around at the edges, auto-repeat
   after 18 frames, then every 5 frames. Only the old and the new key are
-  redrawn. Each key is 3 columns (" X "); the selected one is inverted.
+  redrawn. Each key is 3 columns (" X "); the selected one is inverted
+  (`KbdDrawSel` sets `ConInv` around `KbdDrawKey`). A key's glyph is
+  `KbdGlyphs[KbdRowBase[row] + column]`.
 - **A** types the selected key, **B** is a delete shortcut (BS, which
   `CQINCH` turns into BASIC's `_`).
 - **Option 2** (keyboard shown or not) and the keyboard's BREAK key break a
   running program, see below.
 - **Timing**: the vertical blank interrupt (timer 2, `ENABLE_INT` added to
   the display timer set-up) increments `Frames`. `KbdPoll` samples
-  `JOYSTICK` only when `Frames` has changed, computes the newly pressed
-  buttons (`KbdEdge`), and acts on them. It preserves X and Y.
+  `JOYSTICK` once when `Frames` has changed, computes the newly pressed
+  buttons with `TRB` (`KbdEdge` = now AND NOT last frame), and acts on them. It preserves X and Y.
 - **Where it is polled**: `CQINCH` (while waiting for a key), `CZGETL`
   (`GET`) and `ISCNTC` (before every statement, so Option 1 and BREAK work
   while a program runs). Not in `GetChar`/`PeekChar` themselves, so a
@@ -153,8 +170,8 @@ instead of with Suzy sprites.
 - **Break**: MS BASIC's only break mechanism is control-C seen by
   `ISCNTC` before a statement: it jumps to `STOP` with Z=1, C=1, which
   prints `BREAK IN nnn`, saves the position for `CONT` and returns to `OK`.
-  Option 2 and the BREAK key set `KbdBreak`; `ISCNTC` checks it before it
-  peeks at the input buffers and then takes exactly that path. A flag
+  Option 2 and the BREAK key set `KbdBreak`; `ISCNTC` tests and clears it
+  with one `TRB` before it peeks at the input buffers and then takes exactly that path. A flag
   rather than a queued ^C because `ISCNTC` only looks at the *first*
   pending character, so a stray byte in the serial buffer would hide it.
   `CQINCH` clears the flag while it waits for input: at the `OK` prompt or
@@ -180,5 +197,13 @@ instead of with Suzy sprites.
 
 Driver variables live at `ZPBASE=$B0`; the assembler aborts if BASIC's
 `ZPEND` is above that, if the driver grows into `ROMLOC`, or if
-`RAMLOC > MEMTOP`. `Temp1` carries the character between the three output
-sinks in `OUTCH` because `SerPut` returns with A changed.
+`RAMLOC > MEMTOP`. `OUTCH`, `SerPut` and `DbgPut` preserve A, so a character
+passes through all output sinks without a temporary. `GetChar` uses X and Y
+(its only callers save them or reload them: `CQINCH`, `GET`, and `ISCNTC`
+only on its way to `STOP`).
+
+The driver aims for small, plain 65C02 code: table driven set-up, `BIT` to
+test flag bytes through N/V and `BIT #` to test bits without losing A, `TRB`
+to test and clear a flag at once, `INC A`, `STZ`, `PHX`/`PHY`, `BRA`,
+fall-through instead of `JSR`/`RTS` pairs, and the `$2C` skip for two entry
+points that differ in one load.

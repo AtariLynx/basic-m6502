@@ -125,15 +125,16 @@ HEADER = """\
 * ===========================================================================
 *
 * GENERATED FILE - DO NOT EDIT.  Produced by tools/lynx/mkfont.py.
-* 100 glyphs (ASCII 32..127, keyboard symbols 128..131), 3 bytes each: two 4-bit rows per byte, row 0 in
-* the high nibble of byte 0; bit 3 of a nibble is the left-most pixel.
+* 100 glyphs (ASCII 32..127, keyboard symbols 128..131) stored as three
+* planes of 100 bytes, one per pair of pixel rows: Font01 holds rows 0/1,
+* Font23 rows 2/3, Font45 rows 4/5 (row 5 is the empty spacing row).  The
+* upper row is in the high nibble, bit 3 of a nibble is the left-most pixel.
+* Planes let the driver fetch a glyph with LDA FontNN-FONT_FIRST,X where X
+* is the character code: no multiply, no pointer.
 * ===========================================================================
 
 FONT_FIRST	.EQ	32
 FONT_COUNT	.EQ	100
-FONT_BYTES	.EQ	3
-
-Font4x6
 """
 
 
@@ -147,19 +148,27 @@ def row_bits(row):
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "src/font4x6.src"
-    lines = [HEADER]
-    for code in range(32, FONT_LAST + 1):
-        ch = chr(code)
-        rows = GLYPHS.get(ch)
+    codes = list(range(32, FONT_LAST + 1))
+    planes = [[], [], []]
+    for code in codes:
+        rows = GLYPHS.get(chr(code))
         if rows is None:
-            raise SystemExit("missing glyph for %r" % ch)
+            raise SystemExit("missing glyph for %r" % chr(code))
         bits = [row_bits(r) for r in rows] + [0]
-        b = [bits[0] << 4 | bits[1], bits[2] << 4 | bits[3], bits[4] << 4 | bits[5]]
-        name = ch if 33 <= code < 127 else ("space" if code == 32 else EXTRA_NAMES[code])
-        lines.append("\t.BY\t$%02X,$%02X,$%02X\t; %3d %s" % (b[0], b[1], b[2], code, name))
+        for p in range(3):
+            planes[p].append(bits[2 * p] << 4 | bits[2 * p + 1])
+    lines = [HEADER]
+    for p, name in enumerate(("Font01", "Font23", "Font45")):
+        lines.append(name)
+        for i in range(0, len(codes), 8):
+            chunk = planes[p][i:i + 8]
+            first, last = codes[i], codes[i] + len(chunk) - 1
+            label = "".join(chr(c) if 33 <= c < 127 else "." for c in range(first, last + 1))
+            lines.append("\t.BY\t%s\t; %3d-%3d %s" % (",".join("$%02X" % b for b in chunk), first, last, label))
+        lines.append("")
     with open(out, "w", newline="\n") as f:
-        f.write("\n".join(lines) + "\n")
-    print("wrote %s (%d glyphs)" % (out, FONT_LAST + 1 - 32))
+        f.write("\n".join(lines))
+    print("wrote %s (%d glyphs)" % (out, len(codes)))
 
 
 if __name__ == "__main__":

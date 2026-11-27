@@ -168,3 +168,17 @@ usual. It works whether the on-screen keyboard is shown or not, and the
 keyboard's BREAK key uses the same `KbdBreak` flag, which `ISCNTC` checks
 before the input buffers so pending input cannot hide it. A press while
 BASIC waits for input is discarded rather than kept for the next program.
+
+## D18 — Compact 65C02 style for the driver (User)
+
+The driver outside `m6502.src` is written as small, plain 65C02 code rather
+than straightforward but repetitive code: one output routine with sink
+flags (`OutMode`), one string printer over a < 256 byte text table with
+overlapping rubout strings, `GetChar` built on `PeekChar`, table driven
+hardware set-up, a planar font, and the keyboard drawing through
+`ConDrawAt` so it never saves and restores the cursor. The refactor took
+the driver from $0400–$0BF8 to $0400–$0A8F (361 bytes, 18%) with the same
+behaviour. Two defects were fixed on the way: `KbdPoll` read `JOYSTICK`
+twice (a press between the reads was lost) and the old `ConClear` cleared
+32 bytes past the display buffer. `RxErr` (written, never read) was
+dropped.

@@ -52,52 +52,48 @@ KbdPoll
 		BEQ	.9
 		STA	KbdFrame
 
-		LDA	KbdPrev			; edges: pressed now, not last frame
-		EOR	#$FF
-		AND	JOYSTICK
+		LDA	JOYSTICK		; read once
+		TAX
 		STA	KbdEdge
-		LDA	JOYSTICK
-		STA	KbdPrev
+		LDA	KbdPrev
+		TRB	KbdEdge			; edges = now AND NOT last frame
+		STX	KbdPrev
 
-		LDA	KbdEdge
-		AND	#OPTION2_BUTTON		; break, keyboard shown or not
-		BEQ	.5
-		STA	KbdBreak
-.5		LDA	KbdEdge
-		AND	#OPTION1_BUTTON
+		LDA	KbdEdge			; BIT # tests keep A = edges
+		BIT	#OPTION2_BUTTON		; break, keyboard shown or not
 		BEQ	.0
+		STA	KbdBreak
+.0		BIT	#OPTION1_BUTTON
+		BEQ	.1
 		JSR	KbdToggle
 		BRA	.9
-
-.0		BIT	KbdOn
+.1		BIT	KbdOn
 		BPL	.9
-		LDA	KbdEdge
-		AND	#A_BUTTON
-		BEQ	.1
-		JSR	KbdCode
-		CMP	#3			; BREAK key: same as Option 2
-		BNE	.6
-		STA	KbdBreak
-		BRA	.1
-.6		STA	KbdChar
-.1		LDA	KbdEdge
-		AND	#B_BUTTON
+		BIT	#B_BUTTON
 		BEQ	.2
-		LDA	#8			; CQINCH turns it into BASIC's "_"
-		STA	KbdChar
-
-.2		LDA	KbdPrev			; D-pad with auto-repeat
-		AND	#KBD_DIRS
-		BEQ	.9
-		LDA	KbdEdge
-		AND	#KBD_DIRS
+		LDX	#8			; delete: CQINCH turns it into "_"
+		STX	KbdChar
+.2		BIT	#A_BUTTON
 		BEQ	.3
-		LDA	#KBD_DELAY		; just pressed: move now
-		BRA	.4
-.3		DEC	KbdRep			; held: move when the count runs out
+		JSR	KbdCode
+		CMP	#3			; the BREAK key: same as Option 2
+		BNE	.20
+		STA	KbdBreak
+		.BY	$2C			; (skip the STA)
+.20		STA	KbdChar
+
+.3		LDA	KbdEdge			; D-pad with auto-repeat
+		AND	#KBD_DIRS
+		BNE	.4			; just pressed: move now
+		LDA	KbdPrev
+		AND	#KBD_DIRS
+		BEQ	.9			; not held
+		DEC	KbdRep			; held: move when the count runs out
 		BNE	.9
 		LDA	#KBD_RATE
-.4		STA	KbdRep
+		.BY	$2C			; (skip the LDA)
+.4		LDA	#KBD_DELAY
+		STA	KbdRep
 		JSR	KbdMove
 .9		PLY
 		PLX
@@ -113,7 +109,7 @@ KbdToggle
 KbdShow
 * ----------------------------------------------------------------------------
 * Show the keyboard.  Scroll the console until the cursor row is above the
-* keyboard, then reserve the bottom rows.  Uses A, X, Y.
+* keyboard, then reserve the bottom rows and draw it.  Uses A, X, Y.
 .0		LDA	ConY
 		CMP	#KBD_TOP
 		BCC	.1
@@ -122,196 +118,143 @@ KbdShow
 		BRA	.0
 .1		LDA	#KBD_TOP
 		STA	ConRows
-		LDA	#$80
-		STA	KbdOn
+		DEC	KbdOn			; 0 -> $FF
 		JSR	KbdClear
-		JSR	KbdBegin
 
-		LDA	#KBD_TOP		; help line
-		STA	ConY
-		LDA	#{CON_COLS-KbdHelpLen}/2
-		STA	ConX
-		LDX	#0
+		LDX	#KBD_HELPLEN-1		; help line, column = string index
 .2		LDA	KbdHelp,X
-		BEQ	.3
+		LDY	#KBD_TOP
 		PHX
-		JSR	ConDraw
+		JSR	ConDrawAt
 		PLX
-		INC	ConX
-		INX
-		BRA	.2
+		DEX
+		BPL	.2
 
-.3		STZ	KbdR			; all keys
-.4		STZ	KbdC
-.5		JSR	KbdDrawKey
-		INC	KbdC
-		LDA	KbdC
-		CMP	#KBD_COLS
-		BCC	.5
-		INC	KbdR
-		LDA	KbdR
-		CMP	#KBD_ROWS
-		BCC	.4
-		JMP	KbdEnd
+		LDY	#KBD_ROWS-1		; all keys
+.3		LDX	#KBD_COLS-1
+.4		PHX
+		PHY
+		JSR	KbdDrawKey
+		PLY
+		PLX
+		DEX
+		BPL	.4
+		DEY
+		BPL	.3
+		BRA	KbdDrawSel
 
 
 KbdHide
 * ----------------------------------------------------------------------------
 * Remove the keyboard and give its rows back to the console.  Uses A, X, Y.
 		STZ	KbdOn
-		JSR	KbdClear
 		LDA	#CON_ROWS
 		STA	ConRows
-		RTS
-
+		; fall into KbdClear
 
 KbdClear
 * ----------------------------------------------------------------------------
-* Clear the keyboard rows.  Uses A, X, Y.
-		LDA	RowTab+{2*KBD_TOP}
-		STA	DstPtr
-		LDA	RowTab+{2*KBD_TOP}+1
-		STA	DstPtr+1
+		LDA	#KBD_TOP
 		LDX	#CON_ROWS-KBD_TOP
-		JMP	ClearRows
+		JMP	ClearAt
 
 
 KbdMove
 * ----------------------------------------------------------------------------
 * Move the selection in the direction(s) held in KbdPrev, wrapping around at
 * the edges, and redraw the old and the new key.  Uses A, X, Y.
-		JSR	KbdBegin
-		LDA	KbdRow			; old key, drawn normal afterwards
-		STA	KbdR
-		LDA	KbdCol
-		STA	KbdC
-
+		LDY	KbdRow			; old key back to normal
+		LDX	KbdCol
+		JSR	KbdDrawKey
 		LDA	KbdPrev
-		AND	#JOY_LEFT
+		LDX	KbdCol
+		BIT	#JOY_LEFT
+		BEQ	.0
+		DEX
+		BPL	.0
+		LDX	#KBD_COLS-1
+.0		BIT	#JOY_RIGHT
 		BEQ	.1
-		DEC	KbdCol
-		BPL	.1
-		LDA	#KBD_COLS-1
-		STA	KbdCol
-.1		LDA	KbdPrev
-		AND	#JOY_RIGHT
+		INX
+		CPX	#KBD_COLS
+		BCC	.1
+		LDX	#0
+.1		STX	KbdCol
+		LDX	KbdRow
+		BIT	#JOY_UP
 		BEQ	.2
-		INC	KbdCol
-		LDA	KbdCol
-		CMP	#KBD_COLS
-		BCC	.2
-		STZ	KbdCol
-.2		LDA	KbdPrev
-		AND	#JOY_UP
+		DEX
+		BPL	.2
+		LDX	#KBD_ROWS-1
+.2		BIT	#JOY_DOWN
 		BEQ	.3
-		DEC	KbdRow
-		BPL	.3
-		LDA	#KBD_ROWS-1
-		STA	KbdRow
-.3		LDA	KbdPrev
-		AND	#JOY_DOWN
-		BEQ	.4
-		INC	KbdRow
-		LDA	KbdRow
-		CMP	#KBD_ROWS
-		BCC	.4
-		STZ	KbdRow
+		INX
+		CPX	#KBD_ROWS
+		BCC	.3
+		LDX	#0
+.3		STX	KbdRow
+		; fall into KbdDrawSel
 
-.4		JSR	KbdDrawKey		; old key
-		LDA	KbdRow
-		STA	KbdR
-		LDA	KbdCol
-		STA	KbdC
-		JSR	KbdDrawKey		; new key
-		JMP	KbdEnd
+KbdDrawSel
+* ----------------------------------------------------------------------------
+* Draw the selected key inverted.  Uses A, X, Y.
+		LDA	#$0F
+		STA	ConInv
+		LDY	KbdRow
+		LDX	KbdCol
+		JSR	KbdDrawKey
+		STZ	ConInv
+		RTS
 
 
 KbdCode
 * ----------------------------------------------------------------------------
-* Return the character code of the selected key in A.  Uses X.
-		LDA	KbdRow
-		LDX	KbdCol
-		JSR	KbdIndex
-		LDA	KbdGlyphs,X
+* Return the character code of the selected key in A.  Uses X, Y.
+		LDY	KbdRow
+		LDA	KbdCol
+		JSR	KbdGlyph
 		BPL	.0
 		TAX				; key symbol: look up its code
 		LDA	KbdSpecial-KEY_SPACE,X
 .0		RTS
 
 
-KbdIndex
+KbdGlyph
 * ----------------------------------------------------------------------------
-* X = A * KBD_COLS + X, the index of key (row A, column X).
-		STX	KbdTmp
+* A = glyph of the key in row Y, column A (N set for the key symbols).
+* Uses X.
+		CLC
+		ADC	KbdRowBase,Y
 		TAX
-		BEQ	.1
-		LDA	KbdTmp
-.0		CLC
-		ADC	#KBD_COLS
-		DEX
-		BNE	.0
-		STA	KbdTmp
-.1		LDX	KbdTmp
+		LDA	KbdGlyphs,X
 		RTS
 
 
 KbdDrawKey
 * ----------------------------------------------------------------------------
-* Draw key (KbdR, KbdC) as " X ", inverted when it is the selected key.
-* Call between KbdBegin and KbdEnd.  Uses A, X, Y.
-		LDA	#$0F
-		LDX	KbdR
-		CPX	KbdRow
-		BNE	.0
-		LDX	KbdC
-		CPX	KbdCol
-		BEQ	.1
-.0		LDA	#0
-.1		STA	ConInv
-
+* Draw the key in row Y, column X as " X " (inverted if ConInv=$0F).
+* Uses A, X, Y.
+		TYA
 		CLC
-		LDA	KbdR
 		ADC	#KBD_KEYS
-		STA	ConY
-		LDA	KbdC			; ConX = KbdC * 3
+		STA	KbdR			; display row
+		STX	KbdC
+		TXA
 		ASL
-		ADC	KbdC
-		STA	ConX
-
-		LDA	KbdR
-		LDX	KbdC
-		JSR	KbdIndex
-		LDA	KbdGlyphs,X
-		STA	KbdTmp
-
+		ADC	KbdC			; display column = 3 * column
+		STA	KbdC
+		TXA
+		JSR	KbdGlyph
+		STA	KbdG
 		LDA	#' '
-		JSR	ConDraw
-		INC	ConX
-		LDA	KbdTmp
-		JSR	ConDraw
-		INC	ConX
+		JSR	.0
+		LDA	KbdG
+		JSR	.0
 		LDA	#' '
-		JSR	ConDraw
-		STZ	ConInv
-		RTS
-
-
-KbdBegin
-* ----------------------------------------------------------------------------
-* Keep the console cursor while the keyboard is drawn with ConDraw.
-		LDA	ConX
-		STA	KbdSave
-		LDA	ConY
-		STA	KbdSave+1
-		RTS
-
-KbdEnd
-		LDA	KbdSave
-		STA	ConX
-		LDA	KbdSave+1
-		STA	ConY
-		STZ	ConInv
-		RTS
+.0		LDX	KbdC
+		LDY	KbdR
+		INC	KbdC
+		JMP	ConDrawAt
 
 
 * Key layout, KBD_ROWS x KBD_COLS glyphs.  Codes $80.. are key symbols whose
@@ -326,8 +269,10 @@ KbdGlyphs	.AS	"1234567890-+="
 		.AS	"!#%&<>@[]"
 		.BY	KEY_SPACE,KEY_DELETE,KEY_RETURN,KEY_BREAK
 
+KbdRowBase	.BY	0,KBD_COLS,2*KBD_COLS,3*KBD_COLS,4*KBD_COLS
+
 KbdSpecial	.BY	32,8,13,3		; space, BS, CR, control-C
 
-KbdHelp		.AS	"A:TYPE B:DEL OPT1:HIDE OPT2:BREAK"
-KbdHelpLen	.EQ	*-KbdHelp
-		.BY	0
+* Help line, drawn from column 0: centred by its leading spaces
+KbdHelp		.AS	"   A:TYPE B:DEL OPT1:HIDE OPT2:BREAK"
+KBD_HELPLEN	.EQ	*-KbdHelp

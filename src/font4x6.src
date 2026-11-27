@@ -3,113 +3,58 @@
 * ===========================================================================
 *
 * GENERATED FILE - DO NOT EDIT.  Produced by tools/lynx/mkfont.py.
-* 100 glyphs (ASCII 32..127, keyboard symbols 128..131), 3 bytes each: two 4-bit rows per byte, row 0 in
-* the high nibble of byte 0; bit 3 of a nibble is the left-most pixel.
+* 100 glyphs (ASCII 32..127, keyboard symbols 128..131) stored as three
+* planes of 100 bytes, one per pair of pixel rows: Font01 holds rows 0/1,
+* Font23 rows 2/3, Font45 rows 4/5 (row 5 is the empty spacing row).  The
+* upper row is in the high nibble, bit 3 of a nibble is the left-most pixel.
+* Planes let the driver fetch a glyph with LDA FontNN-FONT_FIRST,X where X
+* is the character code: no multiply, no pointer.
 * ===========================================================================
 
 FONT_FIRST	.EQ	32
 FONT_COUNT	.EQ	100
-FONT_BYTES	.EQ	3
 
-Font4x6
+Font01
+	.BY	$00,$44,$AA,$AE,$6C,$A2,$4A,$44	;  32- 39 .!"#$%&'
+	.BY	$48,$42,$A4,$04,$00,$00,$00,$22	;  40- 47 ()*+,-./
+	.BY	$EA,$4C,$C2,$C2,$AA,$E8,$68,$E2	;  48- 55 01234567
+	.BY	$EA,$EA,$04,$04,$24,$0E,$84,$C2	;  56- 63 89:;<=>?
+	.BY	$6A,$4A,$CA,$68,$CA,$E8,$E8,$68	;  64- 71 @ABCDEFG
+	.BY	$AA,$E4,$22,$AA,$88,$AE,$AE,$4A	;  72- 79 HIJKLMNO
+	.BY	$CA,$4A,$CA,$68,$E4,$AA,$AA,$AA	;  80- 87 PQRSTUVW
+	.BY	$AA,$AA,$E2,$C8,$88,$62,$4A,$00	;  88- 95 XYZ[\]^_
+	.BY	$84,$06,$8C,$06,$26,$4A,$64,$6A	;  96-103 `abcdefg
+	.BY	$8C,$40,$20,$8A,$44,$0E,$0C,$04	; 104-111 hijklmno
+	.BY	$0C,$06,$06,$06,$4E,$0A,$0A,$0A	; 112-119 pqrstuvw
+	.BY	$0A,$0A,$0E,$64,$44,$C4,$04,$EE	; 120-127 xyz{|}~.
+	.BY	$00,$48,$22,$EA	; 128-131 ....
 
-	.BY	$00,$00,$00	;  32 space
-	.BY	$44,$40,$40	;  33 !
-	.BY	$AA,$00,$00	;  34 "
-	.BY	$AE,$AE,$A0	;  35 #
-	.BY	$6C,$46,$C0	;  36 $
-	.BY	$A2,$48,$A0	;  37 %
-	.BY	$4A,$4A,$60	;  38 &
-	.BY	$44,$00,$00	;  39 '
-	.BY	$48,$88,$40	;  40 (
-	.BY	$42,$22,$40	;  41 )
-	.BY	$A4,$E4,$A0	;  42 *
-	.BY	$04,$E4,$00	;  43 +
-	.BY	$00,$04,$80	;  44 ,
-	.BY	$00,$E0,$00	;  45 -
-	.BY	$00,$00,$40	;  46 .
-	.BY	$22,$48,$80	;  47 /
-	.BY	$EA,$AA,$E0	;  48 0
-	.BY	$4C,$44,$E0	;  49 1
-	.BY	$C2,$48,$E0	;  50 2
-	.BY	$C2,$42,$C0	;  51 3
-	.BY	$AA,$E2,$20	;  52 4
-	.BY	$E8,$C2,$C0	;  53 5
-	.BY	$68,$EA,$E0	;  54 6
-	.BY	$E2,$44,$40	;  55 7
-	.BY	$EA,$EA,$E0	;  56 8
-	.BY	$EA,$E2,$C0	;  57 9
-	.BY	$04,$04,$00	;  58 :
-	.BY	$04,$04,$80	;  59 ;
-	.BY	$24,$84,$20	;  60 <
-	.BY	$0E,$0E,$00	;  61 =
-	.BY	$84,$24,$80	;  62 >
-	.BY	$C2,$40,$40	;  63 ?
-	.BY	$6A,$A8,$60	;  64 @
-	.BY	$4A,$EA,$A0	;  65 A
-	.BY	$CA,$CA,$C0	;  66 B
-	.BY	$68,$88,$60	;  67 C
-	.BY	$CA,$AA,$C0	;  68 D
-	.BY	$E8,$C8,$E0	;  69 E
-	.BY	$E8,$C8,$80	;  70 F
-	.BY	$68,$AA,$60	;  71 G
-	.BY	$AA,$EA,$A0	;  72 H
-	.BY	$E4,$44,$E0	;  73 I
-	.BY	$22,$2A,$40	;  74 J
-	.BY	$AA,$CA,$A0	;  75 K
-	.BY	$88,$88,$E0	;  76 L
-	.BY	$AE,$EA,$A0	;  77 M
-	.BY	$AE,$EE,$A0	;  78 N
-	.BY	$4A,$AA,$40	;  79 O
-	.BY	$CA,$C8,$80	;  80 P
-	.BY	$4A,$A4,$20	;  81 Q
-	.BY	$CA,$CA,$A0	;  82 R
-	.BY	$68,$42,$C0	;  83 S
-	.BY	$E4,$44,$40	;  84 T
-	.BY	$AA,$AA,$E0	;  85 U
-	.BY	$AA,$AA,$40	;  86 V
-	.BY	$AA,$EE,$A0	;  87 W
-	.BY	$AA,$4A,$A0	;  88 X
-	.BY	$AA,$44,$40	;  89 Y
-	.BY	$E2,$48,$E0	;  90 Z
-	.BY	$C8,$88,$C0	;  91 [
-	.BY	$88,$42,$20	;  92 \
-	.BY	$62,$22,$60	;  93 ]
-	.BY	$4A,$00,$00	;  94 ^
-	.BY	$00,$00,$E0	;  95 _
-	.BY	$84,$00,$00	;  96 `
-	.BY	$06,$AA,$60	;  97 a
-	.BY	$8C,$AA,$C0	;  98 b
-	.BY	$06,$88,$60	;  99 c
-	.BY	$26,$AA,$60	; 100 d
-	.BY	$4A,$E8,$60	; 101 e
-	.BY	$64,$E4,$40	; 102 f
-	.BY	$6A,$62,$C0	; 103 g
-	.BY	$8C,$AA,$A0	; 104 h
-	.BY	$40,$44,$40	; 105 i
-	.BY	$20,$2A,$40	; 106 j
-	.BY	$8A,$CA,$A0	; 107 k
-	.BY	$44,$44,$20	; 108 l
-	.BY	$0E,$EA,$A0	; 109 m
-	.BY	$0C,$AA,$A0	; 110 n
-	.BY	$04,$AA,$40	; 111 o
-	.BY	$0C,$AC,$80	; 112 p
-	.BY	$06,$A6,$20	; 113 q
-	.BY	$06,$88,$80	; 114 r
-	.BY	$06,$C6,$C0	; 115 s
-	.BY	$4E,$44,$60	; 116 t
-	.BY	$0A,$AA,$60	; 117 u
-	.BY	$0A,$AA,$40	; 118 v
-	.BY	$0A,$AE,$E0	; 119 w
-	.BY	$0A,$44,$A0	; 120 x
-	.BY	$0A,$62,$C0	; 121 y
-	.BY	$0E,$28,$E0	; 122 z
-	.BY	$64,$84,$60	; 123 {
-	.BY	$44,$44,$40	; 124 |
-	.BY	$C4,$24,$C0	; 125 }
-	.BY	$04,$A0,$00	; 126 ~
-	.BY	$EE,$EE,$E0	; 127 del
-	.BY	$00,$0A,$E0	; 128 key space
-	.BY	$48,$E8,$40	; 129 key delete
-	.BY	$22,$AE,$80	; 130 key return
-	.BY	$EA,$4A,$E0	; 131 key break
+Font23
+	.BY	$00,$40,$00,$AE,$46,$48,$4A,$00	;  32- 39 .!"#$%&'
+	.BY	$88,$22,$E4,$E4,$04,$E0,$00,$48	;  40- 47 ()*+,-./
+	.BY	$AA,$44,$48,$42,$E2,$C2,$EA,$44	;  48- 55 01234567
+	.BY	$EA,$E2,$04,$04,$84,$0E,$24,$40	;  56- 63 89:;<=>?
+	.BY	$A8,$EA,$CA,$88,$AA,$C8,$C8,$AA	;  64- 71 @ABCDEFG
+	.BY	$EA,$44,$2A,$CA,$88,$EA,$EE,$AA	;  72- 79 HIJKLMNO
+	.BY	$C8,$A4,$CA,$42,$44,$AA,$AA,$EE	;  80- 87 PQRSTUVW
+	.BY	$4A,$44,$48,$88,$42,$22,$00,$00	;  88- 95 XYZ[\]^_
+	.BY	$00,$AA,$AA,$88,$AA,$E8,$E4,$62	;  96-103 `abcdefg
+	.BY	$AA,$44,$2A,$CA,$44,$EA,$AA,$AA	; 104-111 hijklmno
+	.BY	$AC,$A6,$88,$C6,$44,$AA,$AA,$AE	; 112-119 pqrstuvw
+	.BY	$44,$62,$28,$84,$44,$24,$A0,$EE	; 120-127 xyz{|}~.
+	.BY	$0A,$E8,$AE,$4A	; 128-131 ....
+
+Font45
+	.BY	$00,$40,$00,$A0,$C0,$A0,$60,$00	;  32- 39 .!"#$%&'
+	.BY	$40,$40,$A0,$00,$80,$00,$40,$80	;  40- 47 ()*+,-./
+	.BY	$E0,$E0,$E0,$C0,$20,$C0,$E0,$40	;  48- 55 01234567
+	.BY	$E0,$C0,$00,$80,$20,$00,$80,$40	;  56- 63 89:;<=>?
+	.BY	$60,$A0,$C0,$60,$C0,$E0,$80,$60	;  64- 71 @ABCDEFG
+	.BY	$A0,$E0,$40,$A0,$E0,$A0,$A0,$40	;  72- 79 HIJKLMNO
+	.BY	$80,$20,$A0,$C0,$40,$E0,$40,$A0	;  80- 87 PQRSTUVW
+	.BY	$A0,$40,$E0,$C0,$20,$60,$00,$E0	;  88- 95 XYZ[\]^_
+	.BY	$00,$60,$C0,$60,$60,$60,$40,$C0	;  96-103 `abcdefg
+	.BY	$A0,$40,$40,$A0,$20,$A0,$A0,$40	; 104-111 hijklmno
+	.BY	$80,$20,$80,$C0,$60,$60,$40,$E0	; 112-119 pqrstuvw
+	.BY	$A0,$C0,$E0,$60,$40,$C0,$00,$E0	; 120-127 xyz{|}~.
+	.BY	$E0,$40,$80,$E0	; 128-131 ....
