@@ -15,6 +15,10 @@ and test the BASIC cartridge headless.
     glmcp.py terminal [rom]                interactive terminal: what you type
                                            goes to BASIC, what BASIC prints is
                                            shown (boots rom first if given)
+    glmcp.py save FILE                     SAVE: record the tape BASIC sends
+                                           (UART trace) to FILE
+    glmcp.py load FILE                     LOAD: play FILE back through the
+                                           mailbox (see lynxtape.py for FILE)
 
 Start Gearlynx with:  gearlynx --mcp-http --headless --portable
 (or with a GUI:       gearlynx --mcp-http build/basic.lnx)
@@ -32,11 +36,15 @@ on the machine where the emulator runs.
 import base64
 import json
 import os
+import re
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lynxtape import find_tape, tape_info      # noqa: E402
 
 URL = os.environ.get("GEARLYNX_MCP", "http://127.0.0.1:7777/mcp")
 TOKEN = os.environ.get("GEARLYNX_MCP_TOKEN")
@@ -134,7 +142,11 @@ def mem_bytes(r):
 
 def type_text(text, timeout=10.0):
     text = text.replace("\\r", "\r").replace("\\n", "\r")
-    data = text.encode("latin-1")
+    mailbox_write(text.encode("latin-1"), timeout)
+
+
+def mailbox_write(data, timeout=10.0):
+    """Hand bytes to the driver as if typed, 80 at a time (any byte values)."""
     while data:
         chunk, data = data[:MAILMAX], data[MAILMAX:]
         t0 = time.time()
@@ -153,6 +165,56 @@ def debug_log(start=None):
         args["start"] = start
     r = call("get_trace_log", args)
     return r
+
+
+TRACE = {"enabled": True, "debug_output": True, "output": "memory", "memory_size": "1M"}
+TX_RE = re.compile(r"\[UART\] TX START Data:\$([0-9A-F]{2})")
+
+
+def trace_since(start):
+    """All trace lines from sequence start on, and the next sequence."""
+    lines = []
+    while True:
+        r = call("get_trace_log", {"start": start, "count": 1000})
+        lines += r.get("lines", [])
+        nxt = r.get("next_sequence", start)
+        if nxt == start or not r.get("lines"):
+            return lines, nxt
+        start = nxt
+
+
+def save_tape(path, timeout=60.0):
+    """SAVE in the emulator: the bytes BASIC transmits are taken from the
+    UART trace (the emulated wire), cut to the tape and written to path."""
+    call("set_trace_log", dict(TRACE, filters=["debug.messages", "mikey.uart.transfers"]))
+    start = call("get_trace_log", {"count": 1}).get("next_sequence", 0)
+    type_text("SAVE\r")
+    data, t0 = bytearray(), time.time()
+    try:
+        while time.time() - t0 < timeout:
+            time.sleep(0.5)
+            lines, start = trace_since(start)
+            data += bytes(int(m.group(1), 16) for m in map(TX_RE.search, lines) if m)
+            span = find_tape(bytes(data))
+            if span:
+                tape = bytes(data[span[0]:span[1]])
+                open(path, "wb").write(tape)
+                print("saved %s: %s" % (path, tape_info(tape)))
+                return
+        raise SystemExit("no complete tape within %d s" % timeout)
+    finally:
+        call("set_trace_log", dict(TRACE, filters=["debug.messages"]))
+
+
+def load_tape(path):
+    """LOAD in the emulator: the tape goes in through the mailbox, which the
+    driver's GetChar reads before the serial buffer."""
+    tape = open(path, "rb").read()
+    if find_tape(tape) != (0, len(tape)):
+        raise SystemExit("%s is not a complete tape" % path)
+    type_text("LOAD\r")
+    mailbox_write(tape, timeout=30.0)
+    print("sent %s: %s" % (path, tape_info(tape)))
 
 
 def boot(rom, bios=None):
@@ -248,6 +310,10 @@ def main():
             r = [c for c in r if isinstance(c, dict) and c.get("type") == "image"][0]
         open(sys.argv[2], "wb").write(base64.b64decode(r["data"]))
         print("wrote", sys.argv[2])
+    elif cmd == "save":
+        save_tape(sys.argv[2])
+    elif cmd == "load":
+        load_tape(sys.argv[2])
     elif cmd == "terminal":
         terminal(sys.argv[2] if len(sys.argv) > 2 else None)
     elif cmd == "session":

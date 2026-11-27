@@ -22,6 +22,14 @@ HandyAsm cannot read that, so this script performs a mechanical translation:
     generic target, so a JSR CQINCH (the name the Commodore build uses for the
     same purpose) is inserted; and a ZPEND equate marks the end of BASIC's
     page zero variables so the Lynx driver can check for overlap.
+  * LOAD and SAVE (DISKO=1) are the Apple II ones: inside "IFN DISKO" and
+    in the LOAD AND SAVE SUBROUTINES section, REALIO is evaluated as 4, so
+    the Apple dispatch entries and routines are used.  They call the Apple
+    monitor's cassette routines CQCOUT/CQCSIN with the address range in the
+    monitor's A1L/A2L, which the Lynx driver provides (the absolute page zero
+    addresses ^O74/^O76 are replaced by those names, tagged "LYNX: WAS").
+  * A "JSR PUSHF"/"JSR PUSHF1" gets an assembly time guard: a NOP when the
+    JSR would sit at $xxFD (see LYNX_PAGE_GUARD).
 
 The m6502.asm file itself is never modified.
 """
@@ -46,7 +54,7 @@ LYNX_OVERRIDES = {
     "LINLEN": 80,       # terminal width default
     "ROMLOC": 0x1000,   # BASIC code start (Lynx driver code sits below it)
     "LNGERR": 0,
-    "DISKO": 0,
+    "DISKO": 1,         # LOAD/SAVE: the Apple II code (see LYNX_APPLE_IO)
     "NULCMD": 1,
     "GETCMD": 1,
     "RORSW": 1,         # the 65C02 has ROR
@@ -59,7 +67,32 @@ LYNX_EXTRA_DEFS = [
 ]
 
 # Symbols the Lynx driver (basic.src) must provide.
-LYNX_EXTERNALS = ["OUTCH", "CQINCH", "ISCNTC", "CZGETL", "RAMLOC"]
+LYNX_EXTERNALS = ["OUTCH", "CQINCH", "ISCNTC", "CZGETL", "RAMLOC",
+                  "CQCOUT", "CQCSIN", "A1L", "A2L"]
+
+# LOAD/SAVE: for the Lynx, disk I/O is the Apple II's cassette I/O.  Within
+# "IFN DISKO" bodies and the section below, conditionals see this REALIO.
+# Without it REALIO=6 would also take the ADR(511) placeholder entries meant
+# for targets without LOAD/SAVE: four dispatch addresses for two keywords.
+LYNX_APPLE_IO = {
+    "REALIO": 4,
+    "SECTION": "LOAD AND SAVE SUBROUTINES",
+    # Apple monitor page zero (A1L=$3C, A2L=$3E) -> Lynx driver symbols
+    "ZP": {"^O74": "A1L", "^O76": "A2L"},
+}
+
+# PUSHF pops its caller's return address and increments only the low byte
+# ("INC INDEX1") before jumping back through it.  A "JSR PUSHF" at $xxFD
+# pushes $xxFF and returns to $xx00 instead of $xx00+256.  The original
+# layouts happened to avoid this; for the Lynx a NOP is assembled in front of
+# such a JSR only when it would land on $xxFD (FORPSH is entered by JMP with
+# INDEX1 set explicitly, so it is safe).
+LYNX_PAGE_GUARD = ("PUSHF", "PUSHF1")
+PAGE_GUARD_LINES = [
+    "\t#IF <{*}=$FD\t\t;LYNX: PUSHF INCREMENTS ONLY THE LOW BYTE OF THE",
+    "\tNOP\t\t\t;LYNX: RETURN ADDRESS, KEEP IT OFF $XXFF.",
+    "\t#ENDIF",
+]
 
 # Hook insertions: (label of statement, lines to emit after it)
 LYNX_PATCHES_AFTER_LABEL = {
@@ -384,6 +417,8 @@ class Translator:
         self.extras_emitted = False
         self.in_macro_def = 0
         self.zero_page = True      # before ORG ROMLOC
+        self.apple_io = 0          # >0: inside "IFN DISKO" (see LYNX_APPLE_IO)
+        self.apple_section = False # in the LOAD AND SAVE SUBROUTINES section
 
     # ----- numbers / expressions -------------------------------------------
 
@@ -504,7 +539,15 @@ class Translator:
             defined = name in self.symbols or name in self.labels
             return defined if k == "IFDEF" else not defined
         if k in ("IFE", "IFN"):
-            v = self.const_eval(node.expr)
+            if self.lynx and (self.apple_io or self.apple_section) and "REALIO" in node.expr:
+                saved = self.symbols.get("REALIO")
+                self.symbols["REALIO"] = LYNX_APPLE_IO["REALIO"]
+                try:
+                    v = self.const_eval(node.expr)
+                finally:
+                    self.symbols["REALIO"] = saved
+            else:
+                v = self.const_eval(node.expr)
             if v is None:
                 raise TranslateError("cannot evaluate conditional %s %s at line %d" %
                                      (k, node.expr, node.line))
@@ -581,7 +624,10 @@ class Translator:
                 self.walk(node.body)
             return
         if self.cond_true(node):
+            disko = node.kind == "IFN" and node.expr.strip() == "DISKO"
+            self.apple_io += disko
             self.walk(node.body)
+            self.apple_io -= disko
 
     def emit_comment_line(self, text):
         t = text.rstrip()
@@ -606,6 +652,13 @@ class Translator:
             label = sym6(m.group(1))
             text = text.lstrip()[m.end():]
         body = text.strip()
+        if self.lynx and self.apple_section:
+            for old, new in LYNX_APPLE_IO["ZP"].items():
+                pat = re.escape(old) + r"(?![0-7])"
+                if re.search(pat, body):
+                    body = re.sub(pat, new, body)
+                    c = comment.lstrip(";").strip()
+                    comment = ";" + (c + " " if c else "") + "(LYNX: WAS %s)" % old
 
         if body.startswith(".XCREF") or body.startswith(".CREF"):
             self.out.append("* " + body)
@@ -707,6 +760,7 @@ class Translator:
         if label:
             self.emit_line(label, "", "", "")
         if op == "SUBTTL":
+            self.apple_section = operand.strip().rstrip(".") == LYNX_APPLE_IO["SECTION"]
             self.out.append("")
             self.out.append("* " + "=" * 75)
             self.out.append("* === %s" % operand.strip())
@@ -794,6 +848,11 @@ class Translator:
         if m:
             operand, index = m.group(1), m.group(2)
         expr = self.translate_expr(operand)
+        if self.lynx and base == "JSR" and expr in LYNX_PAGE_GUARD:
+            if label:
+                self.emit_line(label, "", "", "")
+                label = None
+            self.out.extend(PAGE_GUARD_LINES)
         if mode == "I":
             text = "#" + expr
         elif mode == "DY":

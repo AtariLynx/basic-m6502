@@ -10,7 +10,7 @@ directory after the 410 byte boot block:
 | `$0000`–`$0199` | Boot block: 154 + 256 bytes, two RSA encrypted frames (zeros in `basic.rom`) |
 | `$019A`–`$01A9` | Directory: 2 entries × 8 bytes (`page, offset(2), flag, dest(2), size(2)`) |
 | `$01AA`– | File 0: boot screen, 8424 bytes, loaded to `$2400` |
-| page `$11`– | File 1: driver + BASIC, about 11.3 KB, loaded to `$0400`, which is also the entry point |
+| page `$11`– | File 1: driver + BASIC, about 11.4 KB, loaded to `$0400`, which is also the entry point |
 
 The directory layout is the one from the SDK's `cartdefs.i`; `ROM_HEADER_SIZE`
 is 410 like the encryption kit's `cartdefs.i`. HandyROM reads

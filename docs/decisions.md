@@ -56,7 +56,7 @@ routines" code paths (every `IFN REALIO-n` block is live, every
 | `ROMLOC` | `$1000` | BASIC code start; the driver lives below it. |
 | `RORSW` | 1 | The 65C02 has a working `ROR`. |
 | `LNGERR` | 0 | Two letter error codes, the most tested configuration. |
-| `DISKO` | 0 | No LOAD/SAVE (see future work). |
+| `DISKO` | 1 | `LOAD`/`SAVE`, the Apple II ones over the serial line (D19). |
 | `NULCMD`, `GETCMD`, `INTPRC`, `ADDPRC` | 1 | As the master source. |
 
 ## D6 — Answer the start-up questions automatically, don't patch INIT
@@ -110,7 +110,8 @@ only), so in the emulator BASIC's output is mirrored to the Gearlynx debug
 output registers `$FDC0/$FDC1` (visible in the trace logger and over MCP)
 and input can be pushed into a RAM mailbox (`$02A0`, length at `$02F0`)
 with the debugger. Both are harmless on real hardware. See
-[lynx-driver.md](lynx-driver.md).
+[lynx-driver.md](lynx-driver.md). The mailbox can be left out of a build
+(D22).
 
 ## D12 — LCD shows a scrolling console (User)
 
@@ -164,9 +165,9 @@ serial port as well, since the terminal did not see it.
 
 ## D17 — The BREAK key breaks a running program (User)
 
-*Revised:* Option 2 originally did this too; it is now reserved for the
-save/load menu (D19), and breaking needs the keyboard's BREAK key (or ^C
-from the terminal).
+*Revised:* Option 2 originally did this too; it is now reserved for a
+save/load menu (see future work), and breaking needs the keyboard's BREAK
+key (or ^C from the terminal).
 
 The BREAK key uses BASIC's own break mechanism: `ISCNTC` behaves as if control-C
 was typed (`CMP #3` → `JMP STOP`), so `BREAK IN nnn` and `CONT` work as
@@ -187,3 +188,100 @@ behaviour. Two defects were fixed on the way: `KbdPoll` read `JOYSTICK`
 twice (a press between the reads was lost) and the old `ConClear` cleared
 32 bytes past the display buffer. `RxErr` (written, never read) was
 dropped.
+
+## D19 — LOAD and SAVE are the Apple II ones, the driver is the "cassette" (User)
+
+`DISKO=1`. The original has no generic LOAD/SAVE: each platform has its own
+(Commodore kernal calls, KIM and Apple monitor cassette routines). The
+Apple II code is the leanest and is taken unchanged: `SAVE` computes the
+program size into `POKER` and calls the monitor routine `CQCOUT` twice,
+first for the header (`POKER`…`POKER+2`), then for the program
+(`TXTTAB`…`VARTAB`); `LOAD` calls `CQCSIN` the same way, sets `VARTAB` from
+the size, prints `LOADED` and relinks the program through `FINI`. The
+driver provides `CQCOUT`/`CQCSIN` with the Apple monitor's interface
+(address range in `A1L`/`A2L`, inclusive), so to BASIC LOAD and SAVE look
+like a Lynx system capability, as cassette I/O was on the Apple.
+
+To get this from the unmodified source the translator evaluates `REALIO`
+as 4 inside `IFN DISKO` and in the LOAD AND SAVE SUBROUTINES section, and
+maps the monitor's page zero `$3C`/`$3E` to the driver's `A1L`/`A2L` (in
+BASIC's page zero they would be BASIC variables). Without the `REALIO=4`
+view, `REALIO=6` would also take the `ADR(511)` placeholder entries meant
+for targets without LOAD/SAVE: four dispatch addresses for two keywords,
+which shifts every later statement. No file names (the Apple had none),
+no `VERIFY` (Commodore only).
+
+## D20 — Tape format: the Apple records over the serial line (User)
+
+A "tape" is what the Apple wrote, with the cassette's leader and sync bit
+replaced by one sync byte. Two records, each
+
+    SYN ($16)   bytes A1..A2   checksum ($FF XOR all bytes, as the Apple monitor)
+
+- header: program size low, high, and `POKER+2` (`TEMPPT`, meaningless on
+  load: `FINI` resets it);
+- program: `TXTTAB`…`VARTAB` inclusive, size + 1 bytes of tokenised BASIC.
+
+The host stores the tape byte for byte as it was on the wire; LOAD plays it
+back. `CQCSIN` skips anything before `SYN`, so a CR LF or stray byte ahead
+of the tape does no harm. The program is stored tokenised, so a tape is tied
+to this build's token table (`LOAD` and `SAVE` themselves moved every token
+from `PRINT` on up by 2). The token table is assumed stable from now on; a
+tape from a build with a different table would load and `LIST` garbage.
+Line links are absolute addresses but `FINI` rebuilds them, so a change of
+`RAMLOC` does not matter.
+
+A checksum error or the keyboard's BREAK key aborts LOAD: the driver waits
+until the line has been quiet for 0.1 s (the rest of the transfer would
+otherwise be read as typed lines), clears the program as `NEW` does
+(`SCRTCH`, which also resets the stack) and leaves through BASIC's `ERRFIN`
+with `ERR` (the Apple monitor's message) or BASIC's own `BREAK`. Unlike the
+Apple, a bad tape never leaves a half loaded program behind. There is no
+check against `MEMSIZ`, as on the Apple; a tape from this build always fits.
+
+## D21 — The tape uses the terminal's serial paths, at 9600 baud (User)
+
+`CQCOUT` sends with `SerPut` (the terminal output routine, which discards
+the ComLynx loopback), `CQCSIN` reads with `GetChar` (the terminal input
+routine: interrupt driven ring buffer). There is no second serial driver and
+no mode switch. Because `GetChar` also reads the debugger mailbox, a tape can
+be played into the emulator through the mailbox (`glmcp.py load`).
+
+9600 baud is enough; no higher rate or other approach is needed. Typical
+programs are a few KB (4 KB ≈ 5 s); a full memory (43 KB) takes ≈ 50 s.
+The receive side cannot overflow: a character takes 1144 µs at 9615 baud
+(11 bit frames), and the interrupt stores it in the 256 byte ring buffer.
+`CQCSIN` takes bytes out in ≈ 60 µs each (measured in Gearlynx: 966 ticks of
+16 MHz on average, 2527 at most, when the frame's keyboard poll runs), 7–19
+times faster than they arrive, so the buffer holds one or two bytes. Longer
+stalls are covered by the buffer's 290 ms: the longest is Option 1 showing
+the keyboard, which scrolls the console up to six rows (≈ 20 ms each, D12). Unlike pasting a listing, a LOAD does no tokenising or line
+insertion per byte. The half duplex line needs one rule only: the host
+sends the tape after BASIC's CR LF that follows `LOAD`, and nothing while
+the Lynx sends a tape.
+
+The host side is `tools/lynx/lynxtape.py` (pyserial), a "tape recorder":
+`save FILE` types `SAVE` and records the tape, `load FILE` types `LOAD`
+and plays it, both checking the checksums. A plain terminal is not enough:
+the tape is binary and the terminal would interpret it.
+
+## D22 — `MAILBOX` build switch for the debugger mailbox (User)
+
+`MAILBOX .EQ 1` in `basic.src` includes the Gearlynx/Handebug input mailbox
+(D11). With `MAILBOX=0` the mailbox code and its start-up copy are left out
+(32 bytes) and BASIC's start-up questions are answered straight from the
+`AutoAnswer` string, with the same echo. The emulator tools (`glmcp.py
+type`, `terminal`, `load`) need `MAILBOX=1`. The debug output mirror
+(`DbgPut`) is not affected.
+
+## D23 — Guard `JSR PUSHF` against a page boundary
+
+`PUSHF` pops its caller's return address, increments only its low byte
+(`INC INDEX1`) and jumps back through it. A `JSR PUSHF` or `JSR PUSHF1` at
+`$xxFD` pushes `$xxFF` and comes back at `$xx00` instead of the next page:
+every binary operator gave `?SN ERROR` after LOAD/SAVE moved the code by a
+few bytes. The original layouts never hit this. Rather than change the
+logic, the translator puts an assembly time guard in front of the two
+calls (`#IF <{*}=$FD` / `NOP` / `#ENDIF`), tagged `;LYNX:`; it costs a
+byte only where needed (currently one `NOP`, in `DOPRE1`). `FORPSH` is
+entered by `JMP` with `INDEX1` set explicitly and is safe.

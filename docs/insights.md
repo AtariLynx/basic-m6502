@@ -48,6 +48,23 @@ Things learned while doing the port that are worth keeping.
   in the token list (`LOAD` parses as the variable `LO` and gives
   `?SN ERROR`). The `ADR(511)` placeholders in the dispatch table are inside
   `IFN DISKO` too.
+- **`DISKO=1` needs a platform.** There is no generic LOAD/SAVE code, and for
+  a new `REALIO` value the dispatch table gets both the `LOAD`/`SAVE`
+  entries and the two `ADR(511)` placeholders, which misaligns every later
+  statement. Pick one platform's code (the Lynx takes the Apple's).
+- **`PUSHF` returns with `INC INDEX1`, low byte only.** A `JSR PUSHF` or
+  `JSR PUSHF1` whose return address ends in `$FF` returns 256 bytes short.
+  Any change of code size before `FRMEVL` can trigger it; the symptom is
+  `?SN ERROR` for every binary operator (`2+3`) and silent failures of
+  `SGN`, `ABS`, …, while `LIST`, `PRINT "text"` and `FOR` still work.
+- **Adding code can make a "working" translation fail.** The py65 harness
+  passed while the Lynx build failed: the harness defines `A1L`/`A2L`
+  before `m6502.src`, so `STA A1L` assembles to 2 bytes there and to 3
+  bytes (forward reference, absolute) in `basic.src`. Four bytes of
+  difference moved `JSR PUSHF1` onto `$xxFD`.
+- **The Apple LOAD prints `LOADED` without CR LF** and goes to `MAIN`, not
+  `READY`, so no `OK` follows; the Gearlynx debug mirror (flushed on LF)
+  shows `LOADED` only together with the next line.
 - The dispatch table trick `XWD ^O1000,^O251` emits an `LDA #` opcode so the
   following `TYA` becomes its operand; `SKIP1`/`SKIP2` emit `BIT` opcodes
   for the same purpose. A byte-level translation must keep these.

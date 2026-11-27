@@ -12,8 +12,9 @@
 			"version": "1.2.40"
 		}
 	},
-	// py65 is used by tools/lynx/simbasic.py to validate the translated BASIC
-	"postCreateCommand": "python3 -m pip install --break-system-packages --user py65",
+	// py65 is used by tools/lynx/simbasic.py to validate the translated BASIC,
+	// pyserial by tools/lynx/lynxtape.py (LOAD/SAVE over a real serial port)
+	"postCreateCommand": "python3 -m pip install --break-system-packages --user py65 pyserial",
 	"customizations": {
 		"vscode": {
 			"settings": {

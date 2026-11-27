@@ -10,8 +10,10 @@ equates). It provides:
 2. the BASIC I/O hooks `OUTCH`, `CQINCH`, `ISCNTC`, `CZGETL`,
 3. the ComLynx serial driver,
 4. the LCD text console,
-5. the Gearlynx debug output mirror and the debugger input mailbox,
-6. the on-screen keyboard (`src/keyboard.src`, included by `basic.src`).
+5. the Gearlynx debug output mirror and the debugger input mailbox
+   (`MAILBOX` build switch),
+6. the on-screen keyboard (`src/keyboard.src`, included by `basic.src`),
+7. the "cassette" routines `CQCOUT`/`CQCSIN` behind BASIC's `SAVE`/`LOAD`.
 
 ## Start-up (`Start`, at `$0400`)
 
@@ -29,7 +31,9 @@ first byte of the image. It:
   `DISPCTL=$0D` (colour, 4 bpp, DMA on); then flushes `SERDAT`,
 - loads the 32 palette registers and clears the console (`ClearAt`),
 - pre-loads the mailbox with the answers to BASIC's start-up questions
-  (`56319␍␍`, see [decisions.md](decisions.md#d6)),
+  (`56319␍␍`, see [decisions.md](decisions.md#d6)); with `MAILBOX=0`
+  `PeekChar` reads them straight from `AutoAnswer` (index `AutoIdx`,
+  zero from the page zero clear),
 - enables interrupts, prints the banner, and `JMP INIT`.
 
 `INIT` never returns; it falls into BASIC's main loop after the sign-on.
@@ -40,8 +44,10 @@ first byte of the image. It:
 | --- | --- | --- |
 | `OUTCH` | `OUTDO` for every output character | A = character; preserve A, X, Y. Bit 7 is stripped (error codes end with a bit-7-set character). |
 | `CQINCH` | `INCHR` ← `INLIN` (line input) | wait for a character, return it in A; preserve X (the line index) and Y |
-| `ISCNTC` | `NEWSTT`, before every statement | if Option 2 / the BREAK key was pressed (`KbdBreak`) or a control-C is pending, consume it and jump into BASIC's `STOP` logic with Z=1, C=1 (exactly what the Apple II version does by falling through `CMPI $83` into `STOP:`); otherwise return |
+| `ISCNTC` | `NEWSTT`, before every statement | if the BREAK key was pressed (`KbdBreak`) or a control-C is pending, consume it and jump into BASIC's `STOP` logic with Z=1, C=1 (exactly what the Apple II version does by falling through `CMPI $83` into `STOP:`); otherwise return |
 | `CZGETL` | `GET` statement | return a pending character in A or 0, never wait, no echo |
+| `CQCOUT` | `SAVE` (Apple II code) | write the record `A1L`…`A2L` (inclusive) to the tape; registers not preserved |
+| `CQCSIN` | `LOAD` (Apple II code) | read a record into `A1L`…`A2L`; on BREAK or a checksum error it does not return |
 
 `CQINCH` also implements the terminal conveniences: BS (`$08`) and DEL
 (`$7F`) become BASIC's `_` delete character (echoed as `BS SPACE BS`),
@@ -93,6 +99,44 @@ puts them in N and V. The echo is `OutMode = InSrc`, `JSR OUTCH`.
 Collisions: ComLynx is half duplex. If the terminal sends while BASIC is
 printing, both bytes are corrupted (as on any ComLynx link). Type while BASIC
 is waiting for input.
+
+## LOAD and SAVE
+
+BASIC's `LOAD` and `SAVE` are the Apple II ones (see
+[decisions.md](decisions.md#d19--load-and-save-are-the-apple-ii-ones-the-driver-is-the-cassette-user)):
+they call the Apple monitor's cassette routines with the address range in
+`A1L`/`A2L`, once for the 3 byte header at `POKER` (program size) and once
+for the program `TXTTAB`…`VARTAB`. The driver implements those two routines
+with the serial line as the tape:
+
+```
+record = SYN ($16)  bytes A1..A2  checksum ($FF XOR the bytes)
+
+SAVE   ─► SYN size-lo size-hi x chk  SYN program… chk
+```
+
+- `CQCOUT`: `SerPut` the sync byte, every byte of the range (`LDA (A1L)`,
+  `NxtA1`), then the checksum. `SerPut` already discards the loopback.
+- `CQCSIN`: `TapeIn` until the sync byte (anything before it is skipped),
+  then store and checksum every byte up to `A2L`, then compare the checksum.
+- `NxtA1` is the Apple monitor's `NXTA1`: C=1 when A1 was the last address,
+  then A1+1. It gives both loops the Apple's inclusive end.
+- `TapeIn` is the input side: `KbdPoll`, discard any typed key (`KbdChar`)
+  since keys are not tape data, abort on `KbdBreak`, else `GetChar` until a
+  byte is there. `GetChar` serves the serial ring buffer, and the mailbox
+  first when there is one, so `glmcp.py load` plays tapes into the emulator.
+- `TapeBreak`/`TapeError`/`TapeAbort`: drain the line until it has been
+  quiet for 6 frames (0.1 s, measured with `Frames`), `JSR SCRTCH` (BASIC's
+  `NEW`: clears the incomplete program and resets the stack, returning to
+  the caller) and `JMP ERRFIN` with `BRKTXT` (`BREAK`) or `TapeErrTxt`
+  (`ERR`), which prints the message and goes to `OK`.
+
+Throughput: see [decisions.md](decisions.md#d21--the-tape-uses-the-terminals-serial-paths-at-9600-baud-user).
+`LOADED` (the Apple's message) has no CR LF, so `OK` does not follow it;
+BASIC simply waits for the next line.
+
+On the host: `tools/lynx/lynxtape.py save|load FILE` (hardware, pyserial),
+`tools/lynx/glmcp.py save|load FILE` (Gearlynx).
 
 ## LCD console
 
@@ -187,11 +231,13 @@ instead of with Suzy sprites.
   `$FDC1` and flushes with `$FDC0` on LF. The lines appear in the Trace
   Logger ("Debug Messages" filter) and over MCP `get_trace_log`. These
   addresses are unused Mikey space; writes are harmless on hardware.
-- **Mailbox input**: a debugger (Gearlynx MCP `write_memory`, Handebug)
-  writes up to 80 bytes to `MAILBUF` (`$02A0`), zero to `MAILIDX` (`$02F1`)
-  and the count to `MAILLEN` (`$02F0`). `GetChar` prefers the mailbox over
-  the serial buffer; `MAILLEN` returns to 0 when it has been consumed.
-  `tools/lynx/glmcp.py type` does this.
+- **Mailbox input** (only when `MAILBOX` is 1, the default): a debugger
+  (Gearlynx MCP `write_memory`, Handebug) writes up to 80 bytes to
+  `MAILBUF` (`$02A0`), zero to `MAILIDX` (`$02F1`) and the count to
+  `MAILLEN` (`$02F0`). `GetChar` prefers the mailbox over the serial
+  buffer; `MAILLEN` returns to 0 when it has been consumed. Any byte values
+  work. `tools/lynx/glmcp.py type` and `load` do this. Set `MAILBOX .EQ 0`
+  in `basic.src` for a build without it (32 bytes smaller).
 
 ## Register usage and zero page
 

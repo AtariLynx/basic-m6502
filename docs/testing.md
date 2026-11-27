@@ -50,6 +50,24 @@ python3 tools/lynx/glmcp.py call get_uart_status
 python3 tools/lynx/glmcp.py call read_memory '{"area":0,"offset":"00B0","size":16}'
 ```
 
+### LOAD and SAVE in the emulator
+
+```bash
+python3 tools/lynx/glmcp.py type '10 PRINT "HI"\r'
+python3 tools/lynx/glmcp.py save hi.tap       # types SAVE, takes the tape from the UART trace
+python3 tools/lynx/glmcp.py type 'NEW\r'
+python3 tools/lynx/glmcp.py load hi.tap       # types LOAD, plays the tape into the mailbox
+```
+
+`save` turns on the `mikey.uart.transfers` trace while BASIC sends and
+collects the `TX START` bytes. `load` uses the mailbox (fast, any byte
+values); the UART path can be exercised by writing each byte to `SERDAT`
+(`$FD8D`) with `write_mikey_register`, which the emulated wire loops back to
+the receiver. That is slow (one MCP call per byte) and not a timing test: if
+two writes land within one character time the second overwrites the first
+in the transmitter, so a rare checksum error there says nothing about the
+driver. Tapes from the emulator and from hardware are the same files.
+
 `glmcp.py type` writes into the driver mailbox (`$02A0`/`$02F0`/`$02F1`) in
 chunks of 80 bytes and waits for BASIC to consume each chunk. The emulator
 must be running (not paused). For scripted sessions import `glmcp` from
@@ -68,6 +86,18 @@ What was verified this way (Gearlynx 1.2.40):
   consumed by BASIC
 - transmit path: `get_uart_status` shows 9615 baud, `TXOPEN`, `PAREVEN`,
   last transmitted byte, no errors
+- `SAVE`, `NEW`, `LOAD`, `LIST`, `RUN` round trip, both through the mailbox
+  (`glmcp.py save/load`) and through the UART receive interrupt (each tape
+  byte written to `SERDAT` with `write_mikey_register`, looped back by the
+  emulated wire); a 2121 byte tape (40 lines) arrived byte for byte, with
+  no UART errors and `RxOvf` 0. In one of six such runs the checksum
+  failed (`ERR`); `RxOvf` was 0, so the ring buffer did not overflow. Not
+  explained; the suspect is the injection through the debugger (see below)
+- LOAD aborted by BREAK (`KbdBreak` set) and by a corrupted tape: `BREAK`
+  or `ERR`, program cleared, BASIC continues
+- receive speed of `CQCSIN`: 966 16 MHz ticks per byte on average (≈60 µs,
+  from the `cpu.instructions` trace), against 1144 µs per character at 9615
+  baud
 
 ### Gearlynx on your host machine, client in the dev container
 
@@ -150,6 +180,18 @@ Commodore 64. Output is limited by the serial line (≈ 870 characters/s).
   256 byte receive buffer covers short bursts only.
 - Everything typed while BASIC is *printing* will collide with the output
   on the single wire.
+- LOAD/SAVE: close the terminal program (the port can only be opened once)
+  and use the tape recorder at BASIC's `OK` prompt:
+
+  ```bash
+  pip install pyserial
+  python3 tools/lynx/lynxtape.py -p /dev/ttyUSB0 save hello.tap
+  python3 tools/lynx/lynxtape.py -p /dev/ttyUSB0 load hello.tap
+  ```
+
+  It types `SAVE`/`LOAD` itself, waits for BASIC's CR LF before sending (the
+  wire is half duplex), and checks both checksums. Not yet tried on
+  hardware.
 
 The LCD shows the same text as the terminal; if the terminal shows nothing
 but the LCD does, check the cable and baud rate. If nothing shows at all,

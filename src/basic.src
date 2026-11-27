@@ -5,8 +5,9 @@
 *
 * This is the Lynx side of the port: hardware initialisation, the ComLynx
 * (UART) serial terminal driver, a small text console on the LCD, the hooks
-* that BASIC's generic "real I/O" configuration (REALIO=6) expects, and the
-* glue that starts the interpreter.  The interpreter itself is m6502.src, a
+* that BASIC's generic "real I/O" configuration (REALIO=6) expects, the
+* "cassette" routines behind LOAD and SAVE, and the glue that starts the
+* interpreter.  The interpreter itself is m6502.src, a
 * mechanical translation of the original m6502.asm (see tools/lynx/m10toasm.py);
 * it is included at the end of this file in the style of the Handy SDK
 * examples.
@@ -16,7 +17,8 @@
 *   ZPBASE-$00FE  Lynx driver page zero variables
 *   $00FF-$010F   BASIC FOUT buffer, $0110-$01FB stack, $01FC-$01FF BUF-4..-1
 *   $0200-$029F   BASIC input buffer BUF (BUFPAG=2, BUFLEN=160)
-*   $02A0-$02F1   emulator "mailbox" (keyboard input through a debugger)
+*   $02A0-$02F1   emulator "mailbox" (keyboard input through a debugger,
+*                 only when MAILBOX is set)
 *   $0300-$03FF   serial receive ring buffer
 *   $0400-ROMLOC  this driver, font and tables (ROMLOC = $1000)
 *   ROMLOC-LASTWR BASIC interpreter ("ROM" image, in RAM)
@@ -59,7 +61,9 @@ TEXT_COLOR	.EQ	1			; palette index used for text
 
 * Debugger mailbox (Gearlynx MCP / Handebug): write up to 80 characters to
 * MAILBUF and then the count to MAILLEN; the driver consumes them as if they
-* were typed on the terminal.
+* were typed on the terminal.  MAILBOX=0 builds without it (for hardware);
+* BASIC's start-up questions are then answered straight from AutoAnswer.
+MAILBOX		.EQ	1
 MAILBUF		.EQ	$02A0
 MAILMAX		.EQ	80
 MAILLEN		.EQ	$02F0
@@ -70,6 +74,10 @@ DBG_FLUSH	.EQ	$FDC0
 DBG_CHAR	.EQ	$FDC1
 
 RXBUF		.EQ	$0300			; 256 byte receive ring buffer
+
+* LOAD/SAVE record start (ASCII SYN), the serial stand-in for the Apple II
+* cassette's leader and sync bit.
+TAPE_SYNC	.EQ	$16
 
 * ===========================================================================
 * ===                  ======================================================
@@ -129,6 +137,12 @@ KbdFrame	.DS	1		; Frames value of the last sample
 KbdRep		.DS	1		; D-pad auto-repeat count down
 KbdChar		.DS	1		; typed key waiting for GetChar, 0 if none
 KbdBreak	.DS	1		; nonzero: the BREAK key, for ISCNTC
+A1L		.DS	2		; CQCOUT/CQCSIN: first and last address
+A2L		.DS	2		; (the Apple II monitor's A1 and A2)
+TapeSum		.DS	1		; record checksum
+	#IF MAILBOX<1
+AutoIdx		.DS	1		; next AutoAnswer character
+	#ENDIF
 
 	#IF *>$FF
 		.ECHO	"ERROR: Lynx driver page zero variables overflow page zero"
@@ -200,6 +214,8 @@ Start
 		;------	Pre-answer BASIC's start up questions through the mailbox:
 		;------	"MEMORY SIZE?" gets the top of free RAM, "TERMINAL WIDTH?"
 		;------	an empty line (keeps LINLEN).  Both are echoed as typed.
+		;------	(Without the mailbox AutoIdx=0 from the page zero clear.)
+	#IF MAILBOX>0
 		LDX	#AUTO_LEN-1
 .4		LDA	AutoAnswer,X
 		STA	MAILBUF,X
@@ -208,6 +224,7 @@ Start
 		STZ	MAILIDX
 		LDA	#AUTO_LEN
 		STA	MAILLEN
+	#ENDIF
 
 		CLI
 
@@ -400,15 +417,23 @@ ISCNTC
 PeekChar
 * ----------------------------------------------------------------------------
 * Return the next input character in A with C=1 without taking it, or A=0,
-* C=0 if none is pending.  Priority: debugger mailbox, serial receive buffer,
-* on-screen keyboard.  Sets InSrc (bit 7: serial) and leaves the source's
-* read index in X for GetChar.  KbdPoll is called by the hooks, not here, so
-* a peek and the following get see the same character.
+* C=0 if none is pending.  Priority: debugger mailbox (or AutoAnswer),
+* serial receive buffer, on-screen keyboard.  Sets InSrc (bit 7: serial) and
+* leaves the source's read index in X for GetChar.  KbdPoll is called by the
+* hooks, not here, so a peek and the following get see the same character.
 		STZ	InSrc
+	#IF MAILBOX>0
 		LDA	MAILLEN
 		BEQ	.0
 		LDX	MAILIDX
 		LDA	MAILBUF,X
+	#ENDIF
+	#IF MAILBOX<1
+		LDX	AutoIdx
+		CPX	#AUTO_LEN
+		BCS	.0
+		LDA	AutoAnswer,X
+	#ENDIF
 		BRA	.1
 .0		LDX	RxTail
 		CPX	RxHead
@@ -433,16 +458,30 @@ GetChar
 		BPL	.0
 		STX	RxTail			; serial
 		RTS
-.0		LDY	MAILLEN
+.0
+	#IF MAILBOX>0
+		LDY	MAILLEN
 		BNE	.1
+	#ENDIF
+	#IF MAILBOX<1
+		LDY	AutoIdx
+		CPY	#AUTO_LEN
+		BCC	.1
+	#ENDIF
 		STZ	KbdChar			; keyboard
 		RTS
+	#IF MAILBOX>0
 .1		STX	MAILIDX			; mailbox
 		CPX	MAILLEN
 		SEC
 		BNE	.9
 		STZ	MAILLEN			; all of it consumed
 		STZ	MAILIDX
+	#ENDIF
+	#IF MAILBOX<1
+.1		STX	AutoIdx			; AutoAnswer
+		SEC
+	#ENDIF
 .9		RTS
 
 
@@ -516,6 +555,119 @@ IrqHandler
 		PLX
 		PLA
 NmiHandler	RTI
+
+
+* ===========================================================================
+* ===                    ====================================================
+* === LOAD and SAVE      ====================================================
+* ===                    ====================================================
+* ===========================================================================
+
+* BASIC's LOAD and SAVE are the Apple II ones (m6502.src): they call the
+* monitor's cassette routines with an address range in A1L..A2L, first for
+* the 3 byte header (program size, at POKER) and then for the program text
+* (TXTTAB..VARTAB).  Here the "tape" is the serial line: a record is
+* TAPE_SYNC, the bytes A1..A2 (inclusive, as on the Apple) and an XOR
+* checksum seeded with $FF.  The bytes go through SerPut and come back
+* through GetChar, the same paths as terminal text.
+
+CQCOUT
+* ----------------------------------------------------------------------------
+* Write the record A1L..A2L.  Uses A, X, Y.
+		LDA	#TAPE_SYNC
+		JSR	SerPut
+		LDA	#$FF
+		STA	TapeSum
+.0		LDA	(A1L)
+		JSR	SerPut			; preserves A
+		EOR	TapeSum
+		STA	TapeSum
+		JSR	NxtA1
+		BCC	.0
+		LDA	TapeSum
+		JMP	SerPut
+
+
+CQCSIN
+* ----------------------------------------------------------------------------
+* Read a record into A1L..A2L.  Anything before TAPE_SYNC is skipped.  The
+* BREAK key and a checksum error abort the LOAD.  Uses A, X, Y.
+.0		JSR	TapeIn
+		CMP	#TAPE_SYNC
+		BNE	.0
+		LDA	#$FF
+		STA	TapeSum
+.1		JSR	TapeIn
+		STA	(A1L)
+		EOR	TapeSum
+		STA	TapeSum
+		JSR	NxtA1
+		BCC	.1
+		JSR	TapeIn			; the checksum
+		EOR	TapeSum
+		BNE	TapeError
+		RTS
+
+
+NxtA1
+* ----------------------------------------------------------------------------
+* As the Apple monitor's NXTA1: C=1 if A1 was the last address (A1 >= A2),
+* then A1 = A1+1.  Uses A.
+		LDA	A1L
+		CMP	A2L
+		LDA	A1L+1
+		SBC	A2L+1
+		INC	A1L
+		BNE	.0
+		INC	A1L+1
+.0		RTS
+
+
+TapeIn
+* ----------------------------------------------------------------------------
+* Wait for the next byte of a record (GetChar: serial port, or the mailbox in
+* the emulator).  Keys typed on the on-screen keyboard are not data; its
+* BREAK key aborts.  Uses A, X, Y.
+		JSR	KbdPoll
+		STZ	KbdChar
+		LDA	KbdBreak
+		BNE	TapeBreak
+		JSR	GetChar
+		BCC	TapeIn
+		RTS
+
+
+TapeBreak
+* ----------------------------------------------------------------------------
+* Abort a LOAD.  What arrived is an incomplete program: wait until the line
+* has been quiet for 6 frames (0.1 s), so the rest of the transfer is not
+* taken as typed lines, clear the program as NEW does (SCRTCH, which also
+* resets the stack) and report through BASIC's error exit ERRFIN.
+		STZ	KbdBreak
+		LDA	#<BRKTXT		; "BREAK"
+		LDY	#>BRKTXT
+		BRA	TapeAbort
+TapeError	LDA	#<TapeErrTxt		; "ERR", as the Apple monitor
+		LDY	#>TapeErrTxt
+TapeAbort	STA	A1L			; A1 is not needed any more
+		STY	A1L+1
+.0		LDA	Frames
+		STA	TapeSum
+.1		JSR	GetChar
+		BCS	.0
+		LDA	Frames
+		SEC
+		SBC	TapeSum
+		CMP	#6
+		BCC	.1
+		JSR	SCRTCH
+		LDA	A1L
+		LDY	A1L+1
+		JMP	ERRFIN
+
+TapeErrTxt	.BY	13,10
+		.AS	"ERR"
+		.BY	0
 
 
 * ===========================================================================

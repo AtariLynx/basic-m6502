@@ -88,7 +88,7 @@ neutralised first.
 The translator applies these overrides to the switch assignments at the top
 of the source (each is marked `(LYNX: WAS …)` in the output):
 `REALIO=6`, `ROMSW=1`, `STKEND=507`, `BUFPAG=2`, `BUFLEN=160`, `LINLEN=80`,
-`ROMLOC=$1000`, plus `BUF .EQ BUFPAG*256` which the original only defines
+`ROMLOC=$1000`, `DISKO=1`, plus `BUF .EQ BUFPAG*256` which the original only defines
 inside platform blocks. `RAMLOC` is suppressed and provided by `basic.src`
 as the first page after `LASTWR`. The rationale is in
 [decisions.md](decisions.md#d5--basic-configuration-realio6-rom-style-build).
@@ -100,9 +100,45 @@ Two insertions are made in the body, both tagged `;LYNX:`:
   only contain the control-O handling.
 - `ZPEND .EQ *` before `ORG 255`, the end of BASIC's page zero.
 
+### LOAD and SAVE: the Apple II code
+
+The generic configuration has no LOAD/SAVE body, so the Lynx uses the Apple
+II's ([decisions.md](decisions.md#d19--load-and-save-are-the-apple-ii-ones-the-driver-is-the-cassette-user)).
+Two rules in the translator (`LYNX_APPLE_IO`) do it without touching
+`m6502.asm`:
+
+- Inside an `IFN DISKO` body and in the section `SUBTTL LOAD AND SAVE
+  SUBROUTINES` (up to the next `SUBTTL`), conditionals that mention
+  `REALIO` are evaluated with `REALIO=4`. This selects `ADR(LOAD-1)`,
+  `ADR(SAVE-1)` in the dispatch table, drops the `ADR(511)` placeholders
+  (with `REALIO=6` both blocks would be true: four addresses for two
+  keywords), and emits the Apple `SAVE`, `LOAD`, `VARTIO`, `PROGIO`.
+- In that section the Apple monitor's page zero addresses `^O74` (`A1L`,
+  `$3C`) and `^O76` (`A2L`, `$3E`) become the symbols `A1L`/`A2L`, defined
+  by the driver; each such line is tagged `(LYNX: WAS ^O74)`.
+
+`CQCOUT`/`CQCSIN` are only defined in the Apple configuration block, which
+is still skipped, so they become external symbols the driver provides.
+
+### Page boundary guard for `JSR PUSHF`
+
+`PUSHF` returns through its caller's return address + 1, incrementing only
+the low byte. Every `JSR PUSHF`/`JSR PUSHF1` (`LYNX_PAGE_GUARD`) is
+preceded by
+
+```
+	#IF <{*}=$FD		;LYNX: PUSHF INCREMENTS ONLY THE LOW BYTE OF THE
+	NOP			;LYNX: RETURN ADDRESS, KEEP IT OFF $XXFF.
+	#ENDIF
+```
+
+so the pushed return address never ends in `$FF`
+([decisions.md](decisions.md#d23--guard-jsr-pushf-against-a-page-boundary)).
+
 Symbols BASIC then needs from the driver: `OUTCH`, `CQINCH`, `ISCNTC`,
-`CZGETL`, `RAMLOC`. Symbols the driver uses from BASIC: `INIT` (cold
-start), `STOP` (control-C), `STKEND`, `LASTWR`, `ROMLOC`, `ZPEND`.
+`CZGETL`, `RAMLOC`, `CQCOUT`, `CQCSIN`, `A1L`, `A2L`. Symbols the driver uses from BASIC: `INIT` (cold
+start), `STOP` (control-C), `SCRTCH`, `ERRFIN`, `BRKTXT` (LOAD aborts),
+`STKEND`, `LASTWR`, `ROMLOC`, `ZPEND`.
 
 ### Why the page zero records are dropped from the `.bin`
 
@@ -127,5 +163,7 @@ tools/lynx/sim/build-sim.sh -i program.txt      # see testing.md
 
 ## Output size
 
-`m6502.src` assembles to 8234 bytes at `$1000`–`$3029` (plus 70 bytes of
-page zero data that are dropped), 955 symbols, no errors.
+`m6502.src` assembles to 8354 bytes at `$1000`–`$30A1` (plus 70 bytes of
+page zero data that are dropped), no errors. LOAD/SAVE added 119 bytes
+(keywords, dispatch entries, the Apple routines) and the `PUSHF` guard
+currently one `NOP`.

@@ -34,5 +34,10 @@ ISCNTC		LDA	SIMPEEK
 		JMP	STOP
 .1		RTS
 RAMLOC		.EQ	{LASTWR+$FF}&$FF00
+* LOAD/SAVE "cassette" routines: no tape in the simulator
+A1L		.EQ	$D0
+A2L		.EQ	$D2
+CQCOUT
+CQCSIN		RTS
 
 		.IN	src:m6502.src
