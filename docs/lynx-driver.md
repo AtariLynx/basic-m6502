@@ -46,7 +46,7 @@ first byte of the image. It:
 | `CQINCH` | `INCHR` ← `INLIN` (line input) | wait for a character, return it in A; preserve X (the line index) and Y |
 | `ISCNTC` | `NEWSTT`, before every statement | if the BREAK key was pressed (`KbdBreak`) or a control-C is pending, consume it and jump into BASIC's `STOP` logic with Z=1, C=1 (exactly what the Apple II version does by falling through `CMPI $83` into `STOP:`); otherwise return |
 | `CZGETL` | `GET` statement | return a pending character in A or 0, never wait, no echo |
-| `CQCOUT` | `SAVE` (Apple II code) | write the record `A1L`…`A2L` (inclusive) to the tape; registers not preserved |
+| `CQCOUT` | `SAVE` (Apple II code) | write the record `A1L`…`A2L` (inclusive) to the tape (serial line or GameDrive); registers not preserved |
 | `CQCSIN` | `LOAD` (Apple II code) | read a record into `A1L`…`A2L`; on BREAK or a checksum error it does not return |
 
 `CQINCH` also implements the terminal conveniences: BS (`$08`) and DEL
@@ -137,6 +137,38 @@ BASIC simply waits for the next line.
 
 On the host: `tools/lynx/lynxtape.py save|load FILE` (hardware, pyserial),
 `tools/lynx/glmcp.py save|load FILE` (Gearlynx).
+
+### GameDrive (`/BASIC.TAP`)
+
+On a RetroHQ Lynx GameDrive the tape is the file `/BASIC.TAP` on the
+memory card (see [decisions.md](decisions.md#d24--the-gamedrives-memory-card-is-a-second-tape-file-basictap-user)).
+The file holds the same bytes as a serial tape. It must exist and be large
+enough (the cartridge cannot create files): `truncate -s 45056 BASIC.TAP`
+on the card.
+
+```
+CQCOUT/CQCSIN ─► TapeRec  header record: GD_OPEN "/BASIC.TAP"  ─► result 0?  yes: TapeGD=$FF
+                          each record:   GD_WRITE/GD_READ, length A2-A1+3
+                 TapePut / TapeIn        bytes through GdPut / GdGet (or SerPut / GetChar)
+                 TapeEnd                 command result; after the program: GD_CLOSE, result
+```
+
+- `GdPut`: wait for AUDIN (`IODAT` bit 4) low, `STA RCART_1`. `GdGet`: wait
+  for AUDIN high, `LDA RCART_0`. Both wait in `GdWait` (at most `GdLimit`
+  frames, `Frames` from the vertical blank interrupt).
+- `TapeRec` decides per LOAD/SAVE: the header record (`A1L+1` = 0, `POKER`
+  is in page zero) tries the open with `GdLimit=GD_PROBE` (10 frames). A
+  time-out or a result other than 0 leaves `TapeGD` = 0: the serial line.
+  Otherwise `GdLimit=GD_TIMEOUT` (60 frames) for the transfer.
+- `TapePut` and `TapeIn` dispatch on `TapeGD` bit 7. On the GameDrive
+  `TapeIn` does not poll the keyboard: a transfer takes well under a second.
+- `TapeEnd` returns A = 0 when the result (and the close) was `FR_OK` and
+  no wait timed out. `CQCSIN` ORs in the checksum difference and goes to
+  `TapeError`; `CQCOUT` goes to `SaveError`, which keeps the program.
+- The LNX header has the GameDrive flag (byte 60 = `$40`, see
+  [cartridge.md](cartridge.md#output-files)); without it the cartridge does
+  not answer and every LOAD/SAVE falls back to the serial line after the
+  10 frame probe.
 
 ## LCD console
 

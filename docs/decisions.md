@@ -285,3 +285,57 @@ logic, the translator puts an assembly time guard in front of the two
 calls (`#IF <{*}=$FD` / `NOP` / `#ENDIF`), tagged `;LYNX:`; it costs a
 byte only where needed (currently one `NOP`, in `DOPRE1`). `FORPSH` is
 entered by `JMP` with `INDEX1` set explicitly and is safe.
+
+## D24 — The GameDrive's memory card is a second tape, file `/BASIC.TAP` (User)
+
+On a RetroHQ Lynx GameDrive, `LOAD` and `SAVE` read and write the file
+`/BASIC.TAP` on its memory card instead of the serial line. The name is
+fixed (User): Apple LOAD/SAVE has no file names, and the save/load menu on
+Option 2 can add a choice later. The file holds exactly the serial tape
+(D20), byte for byte, so `lynxtape.py`/`glmcp.py` tapes and `BASIC.TAP`
+can be swapped by copying files.
+
+Only `CQCOUT`/`CQCSIN` change; BASIC's code does not. The cartridge
+interface is RetroHQ's LynxGDLib protocol (a command byte, arguments, a
+result byte, each byte handshaked on AUDIN: send with `STA RCART_1` when
+AUDIN is low, receive with `LDA RCART_0` when it is high). The driver uses
+4 of its commands: open, read, write, close.
+
+- **Which device**: the header record (A1 in page zero, at `POKER`) tries
+  to open `/BASIC.TAP`. If that works, the whole LOAD/SAVE uses the
+  GameDrive; if it times out (no GameDrive) or fails (no file, card
+  missing), the serial line, exactly as before. No build switch, no
+  start-up probe. Without a GameDrive the attempt costs 10 frames (≈ 0.17 s);
+  a serial LOAD's first ≈ 150 bytes wait in the 256 byte ring buffer
+  meanwhile, so the tape recorder needs no change.
+- **The cartridge cannot create files**, so `BASIC.TAP` must already exist.
+  Neither can it truncate one. Neither matters: the tape's header carries
+  the program size, so the file only has to be large enough, and LOAD
+  reads exactly the header and the program. A 44 KB file (45056 bytes)
+  holds a full memory.
+- **One command per record**: a record is one read or write of A2−A1+3
+  bytes (`TAPE_SYNC`, the bytes, the checksum), followed by the command's
+  result; the program record also closes the file (Close flushes it to the
+  card). The serial loop that skips bytes before `TAPE_SYNC` cannot work
+  on a fixed-length read, so on the GameDrive a wrong first byte changes
+  the checksum seed instead (`EOR #TAPE_SYNC`, `EOR #$FF`): the record then
+  fails its checksum. An empty (all zero) file gives `ERR`.
+- **Time-outs**: `GdWait` gives up after `GdLimit` frames (10 while opening,
+  60 during a transfer, for slow card writes) and sets `GdErr`, after
+  which every wait returns at once, so a vanished cartridge ends the
+  transfer quickly and its result reports the error.
+- **Errors**: a failed LOAD clears the program and reports `ERR`, as on the
+  serial line. A failed SAVE reports `ERR` but keeps the program
+  (`SaveError`: `STKINI`, `ERRFIN`); the serial SAVE cannot fail.
+- **No initialisation**: the Mikey boot ROM and the Epyx boot block leave
+  `IODIR=3`, so AUDIN is already an input (LynxGDLib's `LynxGD_Init` sets
+  `IODIR=0`, which also makes the cartridge address and power lines
+  inputs; that is not needed).
+- **The LNX header enables it**: byte 60 (EEPROM) = `$40` ("SD", no EEPROM
+  chip) and byte 63 (SD API) = 0 (GameDrive). Gearlynx emulates the
+  GameDrive only with that flag; the real cartridge's requirement is not
+  documented (LynxGDLib only says the EEPROM field "must be set
+  correctly"), so this value is the emulator's reading, not yet confirmed
+  on hardware. The BS93 file (`basic.o`) has no header and always uses the
+  serial line.
+- **Cost**: 215 bytes of driver code, 4 page zero bytes.

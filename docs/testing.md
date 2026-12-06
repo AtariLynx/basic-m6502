@@ -95,6 +95,16 @@ What was verified this way (Gearlynx 1.2.40):
   explained; the suspect is the injection through the debugger (see below)
 - LOAD aborted by BREAK (`KbdBreak` set) and by a corrupted tape: `BREAK`
   or `ERR`, program cleared, BASIC continues
+- GameDrive LOAD/SAVE (Gearlynx's GameDrive emulation; the folder of the
+  `.lnx` is the memory card, so `truncate -s 45056 build/BASIC.TAP`
+  first): `SAVE`, `NEW`, `LOAD`, `LIST`, `RUN` round trip for programs of
+  106, 253, 255, 256 and 765 bytes (lengths whose low byte carries in the
+  command's length word); `BASIC.TAP` is byte for byte the serial tape of
+  the same program; LOAD from an all-zero file and from a corrupted file →
+  `ERR`, program cleared; SAVE to a read-only file → `ERR`, program kept,
+  file unchanged; without `BASIC.TAP`, and with the header flag cleared
+  (no GameDrive: the probe times out, `GdErr=10`), `glmcp.py save/load`
+  still work over the serial path
 - receive speed of `CQCSIN`: 966 16 MHz ticks per byte on average (≈60 µs,
   from the `cpu.instructions` trace), against 1144 µs per character at 9615
   baud

@@ -83,4 +83,12 @@ decrypts its own output the way the boot ROM does and asserts the round trip.
 
 The `.lnx` header is the one introduced by the Handy emulator: `"LYNX"`,
 `u16 page_size_bank0`, `u16 page_size_bank1`, `u16 version=1`,
-`char[32] name`, `char[16] manufacturer`, `u8 rotation`, 5 spare bytes.
+`char[32] name`, `char[16] manufacturer`, `u8 rotation`, then the
+fields later emulators and flash cartridges added: `u8 audin`, `u8 eeprom`,
+2 spare bytes, `u8 sd_api`. `mklynx.py` writes rotation 0, AUDIN 0, EEPROM
+`$40` and SD API 0: bit 6 of the EEPROM byte ("SD") with SD API 0 selects
+the GameDrive's file commands, used by LOAD/SAVE for `/BASIC.TAP` (see
+[decisions.md](decisions.md#d24--the-gamedrives-memory-card-is-a-second-tape-file-basictap-user));
+bits 0–2 = 0 mean no EEPROM chip. Gearlynx reads these fields; emulators
+that do not know them ignore them. They are outside the ROM image, so the
+boot block's hash does not cover them.

@@ -20,7 +20,8 @@ like a commercial cartridge, prints the original 1978 sign-on dialogue
 (`MEMORY SIZE?`, `TERMINAL WIDTH?`, `xxxxx BYTES FREE`), and runs BASIC with
 ~44 KB free for programs. `SAVE` and `LOAD` are the Apple II's cassette
 commands with the serial line as the tape; `tools/lynx/lynxtape.py` is the
-recorder on the PC side.
+recorder on the PC side. On a RetroHQ Lynx GameDrive they use the file
+`/BASIC.TAP` on its memory card instead, when it exists.
 
 ## Pieces
 

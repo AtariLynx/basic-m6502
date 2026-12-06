@@ -7,6 +7,12 @@
   into a build with the same token table. `LOAD` does not check the size
   against `MEMSIZ` (a tape from this build always fits). LOAD/SAVE over
   the serial line is not yet tried on hardware.
+- **GameDrive: one fixed file, not tried on hardware.** LOAD/SAVE use
+  `/BASIC.TAP`, which must be created on the card beforehand (the
+  cartridge cannot create files). Verified only against Gearlynx's
+  GameDrive emulation; open on real hardware: the LNX header value the
+  firmware wants (`$40` is Gearlynx's reading), whether the 10 frame open
+  probe is long enough for the card, and the transfer speed.
 - **Half duplex serial.** Typing while BASIC prints corrupts both directions
   (inherent to ComLynx; the same happens between two Lynxes).
 - **Pasting speed.** The 256 byte receive buffer absorbs bursts, but a long
@@ -24,6 +30,9 @@
 
 - **Save/load menu on Option 2** (the button is reserved for it): pick
   LOAD or SAVE without typing, e.g. with the on-screen keyboard hidden.
+  With a GameDrive it could also list the card's `.TAP` files
+  (LynxGDLib's open/read directory commands) and pick one instead of the
+  fixed `/BASIC.TAP`.
 - **Pasting with a line handshake**: XON/XOFF does not work reliably on the
   half duplex wire (the Lynx cannot send XOFF while the terminal sends), so
   large pastes would need the sender to wait for each line's echo or
