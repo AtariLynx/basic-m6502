@@ -760,7 +760,10 @@ class Translator:
         if label:
             self.emit_line(label, "", "", "")
         if op == "SUBTTL":
-            self.apple_section = operand.strip().rstrip(".") == LYNX_APPLE_IO["SECTION"]
+            self.apple_section = (
+                bool(self.symbols.get("DISKO"))
+                and operand.strip().rstrip(".") == LYNX_APPLE_IO["SECTION"]
+            )
             self.out.append("")
             self.out.append("* " + "=" * 75)
             self.out.append("* === %s" % operand.strip())
