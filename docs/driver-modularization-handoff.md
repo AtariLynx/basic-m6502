@@ -4,24 +4,27 @@
 
 Modularize the Lynx BASIC driver without changing the original
 [`m6502.asm`](../m6502.asm) or the behavior of the existing full build.
-The requested work is **not yet implemented**.
+Driver selection is now implemented; the host integration and detailed
+size measurements described below remain future work.
 
 - Isolate GameDrive LOAD/SAVE, LCD text console, on-screen keyboard and
   ComLynx serial support into separately includable source modules, including
   their feature-specific variables. The keyboard already has a separate
   [source file](../src/keyboard.src), but its variables, initialization and
-  integration are still in the driver.
+  integration are still in the driver. **Implemented**: assembly switches
+  select the modules and their variables.
 - Select features with actual compile/assembly flags, not source constants.
   With every option omitted, provide the smallest practical BASIC kernel for
   embedding in another program. Keep the existing full-featured build as the
-  default build script behavior.
+  default build script behavior. **Implemented** for the cartridge driver;
+  the minimal build still depends on debugger I/O and fixed memory layout.
 - The keyboard requires the LCD console. Reject an invalid combination
-  explicitly or otherwise make that dependency clear at build time.
+  explicitly or otherwise make that dependency clear at build time. **Implemented.**
 - Keep GameDrive's serial fallback when serial is enabled. If GameDrive
   cannot be opened and serial is disabled, report an error rather than
-  pretending the operation succeeded.
+  pretending the operation succeeded. **Implemented.**
 - When both LCD and serial are enabled, continue mirroring output to both.
-  When only one is enabled, output goes to that device.
+  When only one is enabled, output goes to that device. **Implemented.**
 - The embedding program supplies a **plain-text, line-numbered BASIC listing**
   in memory and transfers control to the kernel to execute it. Feeding the
   listing through BASIC's existing parser was suggested and accepted; do not
@@ -39,16 +42,16 @@ I/O hooks; do not silently discard output or block indefinitely.
 
 ## Current state
 
-Baseline at handoff: commit `06833c3` (`Fixes to the LOAD/SAVE inclusion`).
-Check the worktree and current history before starting; do not overwrite
-existing user changes.
+The switches and build options are documented in
+[`lynx-driver.md`](lynx-driver.md#selecting-drivers).
 
-The only modularization prerequisite completed so far is a change to
+The modularization prerequisite was a change to
 [`m10toasm.py`](../tools/lynx/m10toasm.py): translating with
 `--define DISKO=0` now omits the Apple LOAD/SAVE routines as well as their
 keywords and dispatch entries. Previously the generated code retained
 unresolved tape hooks. This is a **translator option**, not yet the requested
-driver compile flag. Default translation is unchanged. The focused regression
+driver compile flag by itself. The build now generates both interpreter
+variants, selected by the driver flags. The focused regression
 test is [`test_m10toasm.py`](../tools/lynx/test_m10toasm.py).
 
 [`m6502.src`](../src/m6502.src) is generated from `m6502.asm`; modify the
@@ -111,11 +114,11 @@ serial ring buffer and LCD framebuffer are not included in the table.
 
 ## Suggested implementation and validation
 
-1. Establish an assembler-flag interface and a build matrix; preserve the
+1. **Done:** Establish an assembler-flag interface and a build matrix; preserve the
    default build and make invalid dependencies fail explicitly. Isolate
    feature-specific code, constants, storage, initialization, IRQ logic and
    tables without leaving disabled hardware access behind.
-2. Coordinate the flags with interpreter generation, including token tables
+2. **Done:** Coordinate the flags with interpreter generation, including token tables
    and SAVE/LOAD hooks. Avoid a build design where generating one variant
    silently invalidates another. Account for the fact that both
    `build.sh` and `tools/lynx/sim/build-sim.sh` regenerate `m6502.src`.

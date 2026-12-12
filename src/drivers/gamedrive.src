@@ -4,7 +4,12 @@ TapePut
 * Write a tape byte to the GameDrive or the serial line.  Preserves A.
 		BIT	TapeGD
 		BMI	GdPut
+	#IF USE_SERIAL>0
 		JMP	SerPut
+	#ENDIF
+	#IF USE_SERIAL<1
+		JMP	GdPut
+	#ENDIF
 
 
 TapeRec
@@ -53,7 +58,16 @@ TapeRec
 		JSR	GdPut
 		PLA
 		JMP	GdPut
-.9		RTS
+.9
+	#IF USE_SERIAL>0
+		RTS
+	#ENDIF
+	#IF USE_SERIAL<1
+		CMP	#GD_WRITE
+		BEQ	.8
+		JMP	TapeError
+.8		JMP	SaveError
+	#ENDIF
 
 
 TapeEnd

@@ -41,6 +41,36 @@
 * ===                 =======================================================
 * ===========================================================================
 
+* Define these assembler symbols to include the corresponding drivers.
+	#IFDEF SERIAL
+USE_SERIAL	.EQ	1
+	#ENDIF
+	#IFNDEF SERIAL
+USE_SERIAL	.EQ	0
+	#ENDIF
+	#IFDEF LCD
+USE_LCD		.EQ	1
+	#ENDIF
+	#IFNDEF LCD
+USE_LCD		.EQ	0
+	#ENDIF
+	#IFDEF KEYBOARD
+USE_KEYBOARD	.EQ	1
+	#ENDIF
+	#IFNDEF KEYBOARD
+USE_KEYBOARD	.EQ	0
+	#ENDIF
+	#IFDEF GAMEDRIVE
+USE_GAMEDRIVE	.EQ	1
+	#ENDIF
+	#IFNDEF GAMEDRIVE
+USE_GAMEDRIVE	.EQ	0
+	#ENDIF
+	#IF USE_KEYBOARD>USE_LCD
+		.ECHO	"ERROR: KEYBOARD requires LCD"
+		.BY	ERROR_KEYBOARD_REQUIRES_LCD
+	#ENDIF
+
 * Serial port: baud = 1MHz / (TIM4BKUP+1) / 8.  12 -> 9615 baud ("9600").
 BAUD_BACKUP	.EQ	12
 BAUD_CLOCK	.EQ	AUD_1			; 1us timer clock
@@ -98,7 +128,12 @@ GD_TIMEOUT	.EQ	60			; frames to wait during a transfer
 * ROMLOC.  It expects OUTCH, CQINCH, ISCNTC, CZGETL and RAMLOC from us.
 
 		.LIST	OFF
+	#IF USE_SERIAL+USE_GAMEDRIVE>0
 		.IN	build:m6502-full.src
+	#ENDIF
+	#IF USE_SERIAL+USE_GAMEDRIVE=0
+		.IN	build:m6502-nodisk.src
+	#ENDIF
 		.LIST	ON
 
 * BASIC program text starts on the first page after the interpreter.
@@ -119,24 +154,29 @@ ZPBASE		.EQ	$B0
 
 		.OR	ZPBASE
 
-
-		.IN	driver/lcd-vars.src
-
-
-		.IN	driver/serial-vars.src
+	#IF USE_LCD>0
+		.IN	drivers/lcd.var
+	#ENDIF
+	#IF USE_SERIAL>0
+		.IN	drivers/serial.var
+	#ENDIF
 
 InSrc		.DS	1		; bit 7 set: last PeekChar came from the serial port
 InRaw		.DS	1		; CQINCH: the character as received
 OutMode		.DS	1		; OUTCH sinks: bit 7 = no serial, bit 6 = no LCD/debugger
 Frames		.DS	1		; incremented by the vertical blank interrupt
 
-		.IN	driver/keyboard-vars.src
-
+	#IF USE_KEYBOARD>0
+		.IN	drivers/keyboard.var
+	#ENDIF
+	#IF USE_SERIAL+USE_GAMEDRIVE>0
 A1L		.DS	2		; CQCOUT/CQCSIN: first and last address
 A2L		.DS	2		; (the Apple II monitor's A1 and A2)
 TapeSum		.DS	1		; record checksum
-
-		.IN	driver/gamedrive-vars.src
+	#ENDIF
+	#IF USE_GAMEDRIVE>0
+		.IN	drivers/gamedrive.var
+	#ENDIF
 
 	#IF MAILBOX<1
 AutoIdx		.DS	1		; next AutoAnswer character
@@ -193,8 +233,11 @@ Start
 		STA	$FD00,Y
 		DEX
 		BPL	.2
+	#IF USE_SERIAL>0
 		BIT	SERDAT			; flush the receiver
+	#ENDIF
 
+	#IF USE_LCD>0
 		;------	Palette: GREEN0-15 and BLUERED0-15 are consecutive
 		LDX	#31
 .3		LDA	Palette,X
@@ -208,6 +251,7 @@ Start
 		TAX
 		LDA	#0
 		JSR	ClearAt
+	#ENDIF
 
 		;------	Pre-answer BASIC's start up questions through the mailbox:
 		;------	"MEMORY SIZE?" gets the top of free RAM, "TERMINAL WIDTH?"
@@ -240,19 +284,33 @@ Vectors		.WO	NmiHandler,Start,IrqHandler
 MikeyReg	.BY	<{DISPCTL}
 		.BY	<{TIMER0+TIM_BACKUP},<{TIMER0+TIM_CONTROLA}
 		.BY	<{TIMER2+TIM_BACKUP},<{TIMER2+TIM_CONTROLA}
+	#IF USE_LCD>0
 		.BY	<{PBKUP},<{DISPADRL},<{DISPADRH}
+	#ENDIF
+	#IF USE_SERIAL>0
 		.BY	<{SERIALRATE+TIM_BACKUP},<{SERIALRATE+TIM_CONTROLA}
 		.BY	<{SERCTL}
+	#ENDIF
 MIKEY_INITS	.EQ	*-MikeyReg
-MikeyVal	.BY	DISP_COLOR+DISP_FOURBIT+DMA_ENABLE
+MikeyVal
+	#IF USE_LCD>0
+		.BY	DISP_COLOR+DISP_FOURBIT+DMA_ENABLE
+	#ENDIF
+	#IF USE_LCD<1
+		.BY	0			; disable boot screen DMA
+	#ENDIF
 		.BY	$9E,ENABLE_RELOAD+ENABLE_COUNT		; display timing:
 		.BY	$68,ENABLE_INT+ENABLE_RELOAD+ENABLE_COUNT+AUD_LINKING
+	#IF USE_LCD>0
 		.BY	$29,<DISPBUF,>DISPBUF			; boot ROM values, 60Hz
+	#ENDIF
+	#IF USE_SERIAL>0
 * Timer 4 is the UART baud generator.  Its interrupt bit doubles as the UART
 * interrupt, so the timer itself must not have ENABLE_INT.
 		.BY	BAUD_BACKUP,ENABLE_RELOAD+ENABLE_COUNT+BAUD_CLOCK
 		.BY	SER_CTL+RESETERR	; also opens the transmitter (the
 						; hardware powers up driving TTL high)
+	#ENDIF
 
 AutoAnswer	.AS	"56319"			; MEMTOP = $DBFF
 		.BY	13,13
@@ -278,13 +336,18 @@ OUTCH
 		PHX
 		PHY
 		AND	#$7F
+	#IF USE_SERIAL>0
 		BIT	OutMode
 		BMI	.0
 		JSR	SerPut			; preserves A
-.0		BIT	OutMode
+.0
+	#ENDIF
+		BIT	OutMode
 		BVS	.1
 		JSR	DbgPut			; preserves A
+	#IF USE_LCD>0
 		JSR	ConPut
+	#ENDIF
 .1		PLY
 		PLX
 		PLA
@@ -300,13 +363,20 @@ CQINCH
 * serial port: the terminal sees its own characters on the shared wire.
 		PHX
 		PHY
+	#IF USE_LCD>0
 		JSR	CursorOn
-.0		JSR	KbdPoll
+	#ENDIF
+.0
+	#IF USE_KEYBOARD>0
+		JSR	KbdPoll
 		STZ	KbdBreak		; no program statement to break here
+	#ENDIF
 		JSR	GetChar
 		BCC	.0
 		STA	InRaw
+	#IF USE_LCD>0
 		JSR	CursorOff
+	#ENDIF
 		LDA	InRaw
 		CMP	#$7F			; DEL -> backarrow
 		BEQ	.1
@@ -378,7 +448,9 @@ CZGETL
 * ----------------------------------------------------------------------------
 * "GET": return the next pending character in A without waiting, 0 if none.
 * GET reloads X and Y afterwards.
+	#IF USE_KEYBOARD>0
 		JSR	KbdPoll
+	#ENDIF
 		JMP	GetChar
 
 
@@ -390,10 +462,12 @@ ISCNTC
 * left alone (for INPUT/GET).  The flag is checked first, so it cannot be
 * hidden by other input waiting in the buffers.
 		PHX
+	#IF USE_KEYBOARD>0
 		JSR	KbdPoll			; Option 1 and the keyboard while running
 		LDA	#$FF
 		TRB	KbdBreak		; test and clear in one go
 		BNE	.1
+	#ENDIF
 		JSR	PeekChar
 		CMP	#3
 		BNE	.0
@@ -433,17 +507,31 @@ PeekChar
 		LDA	AutoAnswer,X
 	#ENDIF
 		BRA	.1
-.0		LDX	RxTail
+.0
+	#IF USE_SERIAL>0
+		LDX	RxTail
 		CPX	RxHead
 		BEQ	.2
 		LDA	RXBUF,X
 		SEC
 		ROR	InSrc			; $80: from the serial port
+	#ENDIF
+	#IF USE_SERIAL<1
+		BRA	.2
+	#ENDIF
 .1		SEC
 		RTS
-.2		LDA	KbdChar			; 0 if none
+.2
+	#IF USE_KEYBOARD>0
+		LDA	KbdChar			; 0 if none
 		CMP	#1			; C = (A <> 0)
 		RTS
+	#ENDIF
+	#IF USE_KEYBOARD<1
+		LDA	#0
+		CLC
+		RTS
+	#ENDIF
 
 
 GetChar
@@ -452,10 +540,12 @@ GetChar
 		JSR	PeekChar
 		BCC	.9
 		INX				; the source's next read index
+	#IF USE_SERIAL>0
 		BIT	InSrc
 		BPL	.0
 		STX	RxTail			; serial
 		RTS
+	#ENDIF
 .0
 	#IF MAILBOX>0
 		LDY	MAILLEN
@@ -466,7 +556,9 @@ GetChar
 		CPY	#AUTO_LEN
 		BCC	.1
 	#ENDIF
+	#IF USE_KEYBOARD>0
 		STZ	KbdChar			; keyboard
+	#ENDIF
 		RTS
 	#IF MAILBOX>0
 .1		STX	MAILIDX			; mailbox
@@ -491,7 +583,9 @@ GetChar
 
 * The UART is set up by Start (MikeyReg/MikeyVal).
 
-		.IN	driver/serial.src
+	#IF USE_SERIAL>0
+		.IN	drivers/serial.src
+	#ENDIF
 
 
 IrqHandler
@@ -509,6 +603,7 @@ IrqHandler
 		BEQ	.0
 		INC	Frames
 .0		AND	#SERIAL_INT
+	#IF USE_SERIAL>0
 		BEQ	.2
 		BIT	SERCTL			; RXRDY -> V
 		BVC	.3
@@ -523,6 +618,7 @@ IrqHandler
 .1		STX	RxHead
 .3		LDA	#SER_CTL+RESETERR
 		STA	SERCTL
+	#ENDIF
 .2		PLA
 		STA	INTRST
 		PLX
@@ -536,6 +632,7 @@ NmiHandler	RTI
 * ===                    ====================================================
 * ===========================================================================
 
+	#IF USE_SERIAL+USE_GAMEDRIVE>0
 * BASIC's LOAD and SAVE are the Apple II ones (m6502.src): they call the
 * monitor's cassette routines with an address range in A1L..A2L, first for
 * the 3 byte header (program size, at POKER) and then for the program text
@@ -581,8 +678,13 @@ CQCSIN
 .0		JSR	TapeIn
 		EOR	#TAPE_SYNC
 		BEQ	.1
+	#IF USE_GAMEDRIVE>0
 		BIT	TapeGD
 		BPL	.0
+	#ENDIF
+	#IF USE_GAMEDRIVE<1
+		BRA	.0
+	#ENDIF
 .1		EOR	#$FF			; $FF after a good TAPE_SYNC
 		STA	TapeSum
 .2		JSR	TapeIn
@@ -629,13 +731,18 @@ TapeIn
 * Wait for the next byte of a record (GetChar: serial port, or the mailbox in
 * the emulator), or from the GameDrive.  Keys typed on the on-screen
 * keyboard are not data; its BREAK key aborts.  Uses A, X, Y.
+	#IF USE_GAMEDRIVE>0
 		BIT	TapeGD
 		BPL	.0
 		JMP	GdGet
-.0		JSR	KbdPoll
+.0
+	#ENDIF
+	#IF USE_KEYBOARD>0
+		JSR	KbdPoll
 		STZ	KbdChar
 		LDA	KbdBreak
 		BNE	TapeBreak
+	#ENDIF
 		JSR	GetChar
 		BCC	TapeIn
 		RTS
@@ -647,7 +754,9 @@ TapeBreak
 * has been quiet for 6 frames (0.1 s), so the rest of the transfer is not
 * taken as typed lines, clear the program as NEW does (SCRTCH, which also
 * resets the stack) and report through BASIC's error exit ERRFIN.
+	#IF USE_KEYBOARD>0
 		STZ	KbdBreak
+	#ENDIF
 		LDA	#<BRKTXT		; "BREAK"
 		LDY	#>BRKTXT
 		BRA	TapeAbort
@@ -674,7 +783,16 @@ TapeErrTxt	.BY	13,10
 		.BY	0
 
 
-		.IN	driver/gamedrive.src
+	#IF USE_GAMEDRIVE>0
+		.IN	drivers/gamedrive.src
+	#ENDIF
+	#IF USE_GAMEDRIVE<1
+TapePut		JMP	SerPut
+TapeRec		RTS
+TapeEnd		LDA	#0
+		RTS
+	#ENDIF
+	#ENDIF
 
 * ===========================================================================
 * ===                     ===================================================
@@ -703,7 +821,9 @@ DbgPut
 * ===                 =======================================================
 * ===========================================================================
 
-		.IN	driver/lcd.src
+	#IF USE_LCD>0
+		.IN	drivers/lcd.src
+	#ENDIF
 
 * ===========================================================================
 * ===             ===========================================================
@@ -717,10 +837,18 @@ Text
 Banner		.BY	13,10			; (lines fit the 40 column LCD)
 		.AS	"MICROSOFT BASIC M6502 8K V1.1"
 		.BY	13,10
+	#IF USE_SERIAL>0
 		.AS	"ATARI LYNX PORT - COMLYNX 9600 BAUD 8M1"
+	#ENDIF
+	#IF USE_SERIAL<1
+		.AS	"ATARI LYNX PORT"
+	#ENDIF
 		.BY	13,10
+	#IF USE_KEYBOARD>0
 		.AS	"OPTION 1: KEYBOARD"
-		.BY	13,10,0
+		.BY	13,10
+	#ENDIF
+		.BY	0
 RubUL		.BY	8,8,32,32,8
 RubAll		.BY	8
 RubBS		.BY	32,8,0
@@ -731,10 +859,12 @@ RubBS		.BY	32,8,0
 	#ENDIF
 
 
-		.IN	driver/lcd-tables.src
-
+	#IF USE_KEYBOARD>0
 		.IN	keyboard.src
+	#ENDIF
+	#IF USE_LCD>0
 		.IN	font4x6.src
+	#ENDIF
 
 	#IF *>ROMLOC
 		.ECHO	"ERROR: Lynx driver code overlaps the BASIC interpreter at ROMLOC"

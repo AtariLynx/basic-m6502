@@ -123,8 +123,9 @@ Two rules in the translator (`LYNX_APPLE_IO`) do it without touching
 `CQCOUT`/`CQCSIN` are only defined in the Apple configuration block, which
 is still skipped, so they become external symbols the driver provides.
 To generate an interpreter without these commands and hooks, pass
-`--define DISKO=0` to the translator. This is a translation-time option,
-not yet an assembler switch for the Lynx driver.
+`--define DISKO=0` to the translator. The Lynx build generates both
+variants; `basic.src` selects the no-LOAD/SAVE variant when neither the
+`SERIAL` nor the `GAMEDRIVE` assembler symbol is defined.
 
 ### Page boundary guard for `JSR PUSHF`
 

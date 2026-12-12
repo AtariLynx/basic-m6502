@@ -19,8 +19,31 @@ cd "$ROOT"
 mkdir -p build build/boot
 RUN="$ROOT/tools/handy/run-handy.sh"
 
+features=()
+if [ "$#" -eq 0 ]; then
+    features=(SERIAL LCD KEYBOARD GAMEDRIVE)
+else
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --serial) features+=(SERIAL) ;;
+            --lcd) features+=(LCD) ;;
+            --keyboard) features+=(KEYBOARD) ;;
+            --gamedrive) features+=(GAMEDRIVE) ;;
+            --minimal) ;;
+            *) echo "Unknown option: $1" >&2; exit 2 ;;
+        esac
+        shift
+    done
+fi
+asm_flags=()
+for feature in "${features[@]}"; do
+    asm_flags+=("+D$feature")
+done
+
 echo "== translate m6502.asm -> build/m6502-full.src"
 python3 tools/lynx/m10toasm.py m6502.asm build/m6502-full.src
+echo "== translate m6502.asm -> build/m6502-nodisk.src"
+python3 tools/lynx/m10toasm.py m6502.asm build/m6502-nodisk.src --define DISKO=0
 
 echo "== generate font"
 python3 tools/lynx/mkfont.py src/font4x6.src
@@ -29,7 +52,7 @@ echo "== generate boot screen"
 python3 tools/lynx/mktitle.py src/titlepal.src src/titleimg.src
 
 echo "== assemble basic.src"
-HANDY_CWD=src: "$RUN" asm basic.src +Obuild:basic.bin +Lbuild:basic.lst +Sbuild:basic.hsym
+HANDY_CWD=src: "$RUN" asm basic.src "${asm_flags[@]}" +Obuild:basic.bin +Lbuild:basic.lst +Sbuild:basic.hsym
 python3 tools/lynx/sym2txt.py build/basic.hsym build/basic.sym
 
 echo "== assemble title.src"

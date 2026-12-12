@@ -5,9 +5,9 @@
 from `.OR`, system sources included at the end — here the BASIC interpreter
 is included *before* the driver because the driver refers to BASIC's
 equates). Existing serial, GameDrive and LCD routines and their variable
-declarations are included from `src/driver/`; shared hooks, initialization
-and IRQ remain in `basic.src`. These fragments are not yet independently
-selectable. It provides:
+declarations are included from `src/drivers/`; shared hooks, initialization
+and IRQ remain in `basic.src`. Feature variables use `.var` files, and
+the LCD module contains its tables. It provides:
 
 1. start-up and hardware initialisation,
 2. the BASIC I/O hooks `OUTCH`, `CQINCH`, `ISCNTC`, `CZGETL`,
@@ -17,6 +17,34 @@ selectable. It provides:
    (`MAILBOX` build switch),
 6. the on-screen keyboard (`src/keyboard.src`, included by `basic.src`),
 7. the "cassette" routines `CQCOUT`/`CQCSIN` behind BASIC's `SAVE`/`LOAD`.
+
+## Selecting drivers
+
+`./build.sh` enables all four drivers. To select a subset, pass only the
+desired options, for example:
+
+```sh
+./build.sh --serial
+./build.sh --lcd --keyboard --gamedrive
+./build.sh --minimal
+```
+
+The options are `--serial`, `--lcd`, `--keyboard`, and `--gamedrive`.
+`--minimal` selects none. The keyboard requires LCD; the assembler rejects
+keyboard without LCD. When assembling directly, define `SERIAL`, `LCD`,
+`KEYBOARD`, and/or `GAMEDRIVE` using HandyAsm's `+D` option. A symbol's
+presence enables the feature; omit it to disable the feature.
+
+The build generates both interpreter variants in `build/`; `basic.src`
+selects the one with LOAD/SAVE when serial or GameDrive is enabled. With
+neither transport, LOAD/SAVE and their hooks are omitted. GameDrive falls
+back to serial when both are enabled; without serial, failure to open the
+file reports `ERR`. Serial and LCD output are mirrored when both are
+enabled. The debugger output mirror and the `MAILBOX` switch are independent
+of these options. Without serial or keyboard, the default mailbox is the
+only input after the startup answers; on real hardware that configuration
+needs a debugger or another input integration. The minimal build retains
+the fixed cartridge memory layout and is not yet a host embedding interface.
 
 ## Start-up (`Start`, at `$0400`)
 

@@ -98,7 +98,8 @@ text file automatically when it is named like the ROM (`basic.sym` next to
 
 ## Build steps (`build.sh`)
 
-1. `m10toasm.py m6502.asm src/m6502.src`
+1. `m10toasm.py` generates `build/m6502-full.src` and
+   `build/m6502-nodisk.src` (the latter with `--define DISKO=0`)
 2. `mkfont.py src/font4x6.src`
 3. HandyAsm `basic.src` → `build/basic.bin`, `.lst`, `.hsym` (+ `sym2txt.py` → `.sym`)
 4. HandyAsm `title.src` → `build/title.bin`

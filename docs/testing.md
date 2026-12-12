@@ -1,5 +1,12 @@
 # Testing
 
+## Driver feature matrix
+
+Run `bash tools/lynx/test-driver.sh` to assemble all combinations of serial,
+LCD, keyboard and GameDrive, verify feature-specific symbols and reject
+keyboard without LCD. This checks assembly, not device behavior. The
+emulator and hardware tests below are still needed for runtime behavior.
+
 ## 1. The translated BASIC alone (py65)
 
 `tools/lynx/sim/sim.src` wraps `build/m6502-sim.src` with memory mapped host I/O;
