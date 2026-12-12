@@ -19,8 +19,8 @@ cd "$ROOT"
 mkdir -p build build/boot
 RUN="$ROOT/tools/handy/run-handy.sh"
 
-echo "== translate m6502.asm -> src/m6502.src"
-python3 tools/lynx/m10toasm.py m6502.asm src/m6502.src
+echo "== translate m6502.asm -> build/m6502-full.src"
+python3 tools/lynx/m10toasm.py m6502.asm build/m6502-full.src
 
 echo "== generate font"
 python3 tools/lynx/mkfont.py src/font4x6.src

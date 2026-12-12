@@ -1,0 +1,12 @@
+KbdOn		.DS	1		; bit 7 set: on-screen keyboard shown
+KbdRow		.DS	1		; selected key
+KbdCol		.DS	1
+KbdR		.DS	1		; KbdDrawKey: display row, column, glyph
+KbdC		.DS	1
+KbdG		.DS	1
+KbdPrev		.DS	1		; JOYSTICK as sampled last frame
+KbdEdge		.DS	1		; buttons pressed since last frame
+KbdFrame	.DS	1		; Frames value of the last sample
+KbdRep		.DS	1		; D-pad auto-repeat count down
+KbdChar		.DS	1		; typed key waiting for GetChar, 0 if none
+KbdBreak	.DS	1		; nonzero: the BREAK key, for ISCNTC

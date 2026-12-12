@@ -1,0 +1,28 @@
+
+SerPut
+* ----------------------------------------------------------------------------
+* Transmit the character in A.  ComLynx is a single open collector wire, so
+* every byte we send is also received by our own UART: wait for that echo and
+* discard it, with interrupts off so the IRQ handler does not buffer it.
+* Preserves A, uses X and Y.
+		PHP
+		SEI
+.0		BIT	SERCTL			; TXRDY is bit 7 -> N
+		BPL	.0
+		STA	SERDAT
+		LDX	#0			; wait for the loopback byte, with a
+		LDY	#12			; time-out of a few character times
+.1		BIT	SERCTL			; RXRDY is bit 6 -> V
+		BVS	.2
+		DEX
+		BNE	.1
+		DEY
+		BNE	.1
+.2		BIT	SERDAT			; discard our own echo
+		LDX	#SER_CTL+RESETERR
+		STX	SERCTL
+		LDX	#SERIAL_INT		; the echo also raised the interrupt
+		STX	INTRST
+		PLP
+		RTS
+

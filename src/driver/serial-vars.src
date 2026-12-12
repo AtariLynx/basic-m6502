@@ -1,0 +1,3 @@
+RxHead		.DS	1		; receive ring buffer write index (IRQ)
+RxTail		.DS	1		; receive ring buffer read index
+RxOvf		.DS	1		; decremented for every byte dropped (buffer full)

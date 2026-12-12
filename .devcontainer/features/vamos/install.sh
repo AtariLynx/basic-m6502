@@ -4,10 +4,11 @@ set -euo pipefail
 
 VERSION="${VERSION:-latest}"
 
+# Install runtime dependencies for vamos and amitools
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
-    python3 python3-pip python3-dev python3-setuptools build-essential ca-certificates
+    python3 python3-pip python3-dev build-essential
 rm -rf /var/lib/apt/lists/*
 
 PIP="python3 -m pip install --no-cache-dir --break-system-packages"
@@ -17,10 +18,10 @@ if [ "$VERSION" = "latest" ]; then
 else
     $PIP "amitools==$VERSION"
 fi
-# runtime dependencies of vamos that amitools does not pull in automatically
+# Runtime dependencies of vamos that amitools does not pull in automatically
 $PIP machine68k greenlet
 
-# make sure the console scripts are on everybody's PATH
+# Make sure console scripts are on everybody's PATH
 for tool in vamos xdftool hunktool rdbtool romtool typetool fdtool; do
     if [ -x "/usr/local/bin/$tool" ]; then
         continue

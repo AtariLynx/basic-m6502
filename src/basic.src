@@ -7,10 +7,9 @@
 * (UART) serial terminal driver, a small text console on the LCD, the hooks
 * that BASIC's generic "real I/O" configuration (REALIO=6) expects, the
 * "cassette" routines behind LOAD and SAVE, and the glue that starts the
-* interpreter.  The interpreter itself is m6502.src, a
-* mechanical translation of the original m6502.asm (see tools/lynx/m10toasm.py);
-* it is included at the end of this file in the style of the Handy SDK
-* examples.
+* interpreter. The build generates the interpreter as a mechanical
+* translation of m6502.asm (see tools/lynx/m10toasm.py); it is included
+* below in the style of the Handy SDK examples.
 *
 * Memory map
 *   $0000-ZPEND   BASIC page zero variables (ZPEND is exported by m6502.src)
@@ -99,7 +98,7 @@ GD_TIMEOUT	.EQ	60			; frames to wait during a transfer
 * ROMLOC.  It expects OUTCH, CQINCH, ISCNTC, CZGETL and RAMLOC from us.
 
 		.LIST	OFF
-		.IN	m6502.src
+		.IN	build:m6502-full.src
 		.LIST	ON
 
 * BASIC program text starts on the first page after the interpreter.
@@ -120,40 +119,25 @@ ZPBASE		.EQ	$B0
 
 		.OR	ZPBASE
 
-ConX		.DS	1		; console cursor column 0..CON_COLS-1
-ConY		.DS	1		; console cursor row 0..ConRows-1
-ConRows		.DS	1		; console rows in use (fewer with the keyboard)
-ConInv		.DS	1		; $0F: ConDrawAt draws inverted, else $00
-ConPtr		.DS	2		; display pointer while drawing a glyph
-SrcPtr		.DS	2		; scroll source
-DstPtr		.DS	2		; scroll / clear destination
-Temp0		.DS	1		; ConDrawAt: the character
-RxHead		.DS	1		; receive ring buffer write index (IRQ)
-RxTail		.DS	1		; receive ring buffer read index
-RxOvf		.DS	1		; decremented for every byte dropped (buffer full)
+
+		.IN	driver/lcd-vars.src
+
+
+		.IN	driver/serial-vars.src
+
 InSrc		.DS	1		; bit 7 set: last PeekChar came from the serial port
 InRaw		.DS	1		; CQINCH: the character as received
 OutMode		.DS	1		; OUTCH sinks: bit 7 = no serial, bit 6 = no LCD/debugger
 Frames		.DS	1		; incremented by the vertical blank interrupt
-KbdOn		.DS	1		; bit 7 set: on-screen keyboard shown
-KbdRow		.DS	1		; selected key
-KbdCol		.DS	1
-KbdR		.DS	1		; KbdDrawKey: display row, column, glyph
-KbdC		.DS	1
-KbdG		.DS	1
-KbdPrev		.DS	1		; JOYSTICK as sampled last frame
-KbdEdge		.DS	1		; buttons pressed since last frame
-KbdFrame	.DS	1		; Frames value of the last sample
-KbdRep		.DS	1		; D-pad auto-repeat count down
-KbdChar		.DS	1		; typed key waiting for GetChar, 0 if none
-KbdBreak	.DS	1		; nonzero: the BREAK key, for ISCNTC
+
+		.IN	driver/keyboard-vars.src
+
 A1L		.DS	2		; CQCOUT/CQCSIN: first and last address
 A2L		.DS	2		; (the Apple II monitor's A1 and A2)
 TapeSum		.DS	1		; record checksum
-TapeGD		.DS	1		; bit 7: this LOAD/SAVE uses the GameDrive
-GdErr		.DS	1		; nonzero: the GameDrive timed out
-GdLimit		.DS	1		; GdWait time-out in frames
-GdTime		.DS	1		; GdWait start frame
+
+		.IN	driver/gamedrive-vars.src
+
 	#IF MAILBOX<1
 AutoIdx		.DS	1		; next AutoAnswer character
 	#ENDIF
@@ -507,32 +491,7 @@ GetChar
 
 * The UART is set up by Start (MikeyReg/MikeyVal).
 
-SerPut
-* ----------------------------------------------------------------------------
-* Transmit the character in A.  ComLynx is a single open collector wire, so
-* every byte we send is also received by our own UART: wait for that echo and
-* discard it, with interrupts off so the IRQ handler does not buffer it.
-* Preserves A, uses X and Y.
-		PHP
-		SEI
-.0		BIT	SERCTL			; TXRDY is bit 7 -> N
-		BPL	.0
-		STA	SERDAT
-		LDX	#0			; wait for the loopback byte, with a
-		LDY	#12			; time-out of a few character times
-.1		BIT	SERCTL			; RXRDY is bit 6 -> V
-		BVS	.2
-		DEX
-		BNE	.1
-		DEY
-		BNE	.1
-.2		BIT	SERDAT			; discard our own echo
-		LDX	#SER_CTL+RESETERR
-		STX	SERCTL
-		LDX	#SERIAL_INT		; the echo also raised the interrupt
-		STX	INTRST
-		PLP
-		RTS
+		.IN	driver/serial.src
 
 
 IrqHandler
@@ -715,129 +674,7 @@ TapeErrTxt	.BY	13,10
 		.BY	0
 
 
-TapePut
-* ----------------------------------------------------------------------------
-* Write a tape byte to the GameDrive or the serial line.  Preserves A.
-		BIT	TapeGD
-		BMI	GdPut
-		JMP	SerPut
-
-
-TapeRec
-* ----------------------------------------------------------------------------
-* Start the record A1L..A2L; A = GD_READ or GD_WRITE.  The header record
-* (at POKER, in page zero) first tries to open GD_PATH: if that works the
-* whole LOAD/SAVE uses the GameDrive, else the serial line.  On the
-* GameDrive the record is one command for TAPE_SYNC, the bytes and the
-* checksum: A2-A1+3 bytes.  Uses A, X, Y.
-		PHA
-		LDA	A1L+1
-		BNE	.1			; program record: device already chosen
-		STZ	TapeGD
-		STZ	GdErr
-		LDA	#GD_PROBE		; no GameDrive: give up quickly
-		STA	GdLimit
-		LDA	#GD_OPEN
-		JSR	GdPut
-		LDX	#$FF
-.0		INX
-		LDA	GdPath,X
-		JSR	GdPut			; Z = (A = 0)
-		BNE	.0
-		JSR	GdGet			; FR_OK = 0
-		ORA	GdErr
-		BNE	.1
-		DEC	TapeGD			; $FF: GameDrive
-		LDA	#GD_TIMEOUT
-		STA	GdLimit
-.1		PLA
-		BIT	TapeGD
-		BPL	.9
-		JSR	GdPut			; the command
-		SEC				; length word, low byte first
-		LDA	A2L
-		SBC	A1L
-		TAX				; low byte of A2-A1
-		LDA	A2L+1
-		SBC	A1L+1
-		CPX	#$FD			; C = carry out of low byte + 3
-		ADC	#0
-		PHA				; high byte of the length
-		TXA
-		CLC
-		ADC	#3
-		JSR	GdPut
-		PLA
-		JMP	GdPut
-.9		RTS
-
-
-TapeEnd
-* ----------------------------------------------------------------------------
-* Finish a record.  On the GameDrive take the command's result and, after
-* the program record (A1 is past the header in page zero), close the file.
-* Returns A = 0 (Z=1) if all went well.  Uses A, Y.
-		LDA	#0
-		BIT	TapeGD
-		BPL	.9
-		JSR	GdGet			; result of the read or write
-		ORA	GdErr
-		BNE	.9
-		LDA	A1L+1
-		BEQ	.9			; header: the file stays open
-		LDA	#GD_CLOSE
-		JSR	GdPut
-		JSR	GdGet
-		ORA	GdErr
-.9		RTS
-
-
-GdPut
-* ----------------------------------------------------------------------------
-* Send A to the GameDrive: wait until AUDIN is low (it takes a byte), then
-* write it to cartridge bank 1.  Preserves A and X, Z = (A = 0); uses Y.
-		PHA
-		LDY	#0
-		JSR	GdWait
-		PLA
-		STA	RCART_1
-		RTS
-
-
-GdGet
-* ----------------------------------------------------------------------------
-* Receive a byte from the GameDrive: wait until AUDIN is high (a byte is
-* there), then read cartridge bank 0.  Preserves X; uses Y.
-		LDY	#AUDIN_BIT
-		JSR	GdWait
-		LDA	RCART_0
-		RTS
-
-
-GdWait
-* ----------------------------------------------------------------------------
-* Wait until IODAT's AUDIN bit equals Y, at most GdLimit frames.  A time-out
-* sets GdErr, after which every wait returns at once (the transfer runs
-* out without a cartridge and its result shows the error).  Uses A.
-		LDA	Frames
-		STA	GdTime
-.0		LDA	GdErr
-		BNE	.9
-		TYA
-		EOR	IODAT
-		AND	#AUDIN_BIT
-		BEQ	.9
-		LDA	Frames
-		SEC
-		SBC	GdTime
-		CMP	GdLimit
-		BCC	.0
-		STA	GdErr			; >= GdLimit, nonzero
-.9		RTS
-
-GdPath		.AS	"/BASIC.TAP"
-		.BY	0
-
+		.IN	driver/gamedrive.src
 
 * ===========================================================================
 * ===                     ===================================================
@@ -866,196 +703,7 @@ DbgPut
 * ===                 =======================================================
 * ===========================================================================
 
-ConPut
-* ----------------------------------------------------------------------------
-* Print the character in A on the LCD console.  CR returns to column 0, LF
-* moves down (scrolling at the bottom), BS steps back, other control
-* characters are ignored.  Lines wrap lazily after CON_COLS characters.
-		CMP	#13
-		BNE	.0
-		STZ	ConX
-		RTS
-.0		CMP	#10
-		BEQ	ConNewline
-		CMP	#8
-		BNE	.1
-		LDX	ConX
-		BEQ	.9
-		DEC	ConX
-		LDA	#' '
-		BRA	ConDraw
-.1		CMP	#32
-		BCC	.9
-		LDX	ConX
-		CPX	#CON_COLS
-		BCC	.2
-		PHA
-		JSR	ConNewline
-		PLA
-.2		JSR	ConDraw
-		INC	ConX
-.9		RTS
-
-
-ConNewline
-* ----------------------------------------------------------------------------
-		STZ	ConX
-		LDA	ConY
-		INC	A
-		CMP	ConRows
-		BCS	ConScroll		; at the bottom: scroll, ConY stays
-		STA	ConY
-		RTS
-
-
-CursorOn
-* ----------------------------------------------------------------------------
-* Show (CursorOn) or remove (CursorOff) the block cursor at the current
-* position.  The $2C byte is a BIT abs opcode that swallows the LDA #' '
-* (it reads RAM at $20A9), the same trick as SKIP2 in m6502.src.
-		LDA	#$7F
-		.BY	$2C
-CursorOff	LDA	#' '
-		LDX	ConX
-		CPX	#CON_COLS
-		BCC	ConDrawX
-		RTS
-
-
-ConDraw
-* ----------------------------------------------------------------------------
-* Draw the character in A at the cursor (ConX, ConY), or at column X, row Y
-* (ConDrawAt), inverted when ConInv=$0F: the 4x6 cell includes its spacing,
-* so adjacent inverted cells join into a bar.  A must be 32..131.
-* Uses A, X, Y.
-		LDX	ConX
-ConDrawX	LDY	ConY
-ConDrawAt	STA	Temp0
-		TXA
-		ASL				; 2 display bytes per column, C=0
-		ADC	RowLo,Y
-		STA	ConPtr
-		LDA	RowHi,Y
-		ADC	#0
-		STA	ConPtr+1
-		LDY	#0			; display offset of the pixel row
-		LDX	Temp0
-		LDA	Font01-FONT_FIRST,X
-		JSR	.0
-		LDX	Temp0
-		LDA	Font23-FONT_FIRST,X
-		JSR	.0
-		LDX	Temp0
-		LDA	Font45-FONT_FIRST,X
-.0		PHA				; two pixel rows, upper first
-		LSR
-		LSR
-		LSR
-		LSR
-		JSR	.1
-		PLA
-		AND	#$0F
-.1		EOR	ConInv
-		TAX				; X = 4 pixel row pattern
-		LDA	ExpandA,X
-		STA	(ConPtr),Y
-		INY
-		LDA	ExpandB,X
-		STA	(ConPtr),Y
-		TYA				; next pixel row: +80 bytes
-		CLC
-		ADC	#80-1
-		TAY
-		BCC	.2
-		INC	ConPtr+1
-.2		RTS
-
-
-ConScroll
-* ----------------------------------------------------------------------------
-* Move text rows 1..ConRows-1 up one row and clear row ConRows-1.  The rows
-* below (the on-screen keyboard) are left alone.  Uses A, X, Y.
-		LDA	#<{DISPBUF+CON_ROWBYTES}
-		STA	SrcPtr
-		LDA	#>{DISPBUF+CON_ROWBYTES}
-		STA	SrcPtr+1
-		LDA	#<DISPBUF
-		STA	DstPtr
-		LDA	#>DISPBUF
-		STA	DstPtr+1
-		LDX	ConRows
-		DEX
-.0		JSR	CopyRow
-		DEX
-		BNE	.0
-		INX				; DstPtr is at the last row: clear it
-		BRA	ClearRows
-
-
-ClearAt
-* ----------------------------------------------------------------------------
-* Clear X text rows (X > 0) from row A on.  Uses A, X, Y.
-		TAY
-		LDA	RowLo,Y
-		STA	DstPtr
-		LDA	RowHi,Y
-		STA	DstPtr+1
-		; fall into ClearRows
-
-ClearRows
-* ----------------------------------------------------------------------------
-* Clear X text rows (X > 0) from DstPtr on.  Uses A, X, Y.
-.0		LDY	#0
-		TYA
-.1		STA	(DstPtr),Y
-		INY
-		BNE	.1
-		INC	DstPtr+1
-.2		STA	(DstPtr),Y
-		INY
-		CPY	#CON_ROWBYTES-256
-		BNE	.2
-		JSR	NextRowDst
-		DEX
-		BNE	.0
-		RTS
-
-
-CopyRow
-* ----------------------------------------------------------------------------
-* Copy one text row (480 bytes) from SrcPtr to DstPtr and advance both.
-* Uses A, Y; preserves X.
-		LDY	#0
-.0		LDA	(SrcPtr),Y
-		STA	(DstPtr),Y
-		INY
-		BNE	.0
-		INC	SrcPtr+1
-		INC	DstPtr+1
-.1		LDA	(SrcPtr),Y
-		STA	(DstPtr),Y
-		INY
-		CPY	#CON_ROWBYTES-256
-		BNE	.1
-		CLC
-		LDA	SrcPtr
-		ADC	#CON_ROWBYTES-256
-		STA	SrcPtr
-		BCC	NextRowDst
-		INC	SrcPtr+1
-		; fall into NextRowDst
-
-NextRowDst
-* ----------------------------------------------------------------------------
-* Add the rest of a row (224 bytes, the page was already added) to DstPtr.
-		CLC
-		LDA	DstPtr
-		ADC	#CON_ROWBYTES-256
-		STA	DstPtr
-		BCC	.0
-		INC	DstPtr+1
-.0		RTS
-
+		.IN	driver/lcd.src
 
 * ===========================================================================
 * ===             ===========================================================
@@ -1082,39 +730,8 @@ RubBS		.BY	32,8,0
 		.BY	ERROR_TEXT_TOO_LONG
 	#ENDIF
 
-* Display address of each text row, low and high bytes
-RowLo
-rowaddr		.=	DISPBUF
-	#REP CON_ROWS
-		.BY	<rowaddr
-rowaddr		.=	rowaddr+CON_ROWBYTES
-	#ENDM
-RowHi
-rowaddr		.=	DISPBUF
-	#REP CON_ROWS
-		.BY	>rowaddr
-rowaddr		.=	rowaddr+CON_ROWBYTES
-	#ENDM
 
-* 4 pixel row pattern -> two 4bpp display bytes (left pixel in high nibble)
-ExpandA
-pat		.=	0
-	#REP 16
-		.BY	{{pat&8}/8*$10+{pat&4}/4}*TEXT_COLOR
-pat		.=	pat+1
-	#ENDM
-ExpandB
-pat		.=	0
-	#REP 16
-		.BY	{{pat&2}/2*$10+{pat&1}}*TEXT_COLOR
-pat		.=	pat+1
-	#ENDM
-
-* Palette: GREEN0-15, then BLUERED0-15.  0 = background, 1 = text.
-Palette		.BY	$00,$0F,$08,$00,$00,$00,$00,$00
-		.BY	$00,$00,$00,$00,$00,$00,$00,$00
-		.BY	$10,$8F,$88,$00,$00,$00,$00,$00
-		.BY	$00,$00,$00,$00,$00,$00,$00,$00
+		.IN	driver/lcd-tables.src
 
 		.IN	keyboard.src
 		.IN	font4x6.src

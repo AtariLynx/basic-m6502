@@ -1,0 +1,192 @@
+
+ConPut
+* ----------------------------------------------------------------------------
+* Print the character in A on the LCD console.  CR returns to column 0, LF
+* moves down (scrolling at the bottom), BS steps back, other control
+* characters are ignored.  Lines wrap lazily after CON_COLS characters.
+		CMP	#13
+		BNE	.0
+		STZ	ConX
+		RTS
+.0		CMP	#10
+		BEQ	ConNewline
+		CMP	#8
+		BNE	.1
+		LDX	ConX
+		BEQ	.9
+		DEC	ConX
+		LDA	#' '
+		BRA	ConDraw
+.1		CMP	#32
+		BCC	.9
+		LDX	ConX
+		CPX	#CON_COLS
+		BCC	.2
+		PHA
+		JSR	ConNewline
+		PLA
+.2		JSR	ConDraw
+		INC	ConX
+.9		RTS
+
+
+ConNewline
+* ----------------------------------------------------------------------------
+		STZ	ConX
+		LDA	ConY
+		INC	A
+		CMP	ConRows
+		BCS	ConScroll		; at the bottom: scroll, ConY stays
+		STA	ConY
+		RTS
+
+
+CursorOn
+* ----------------------------------------------------------------------------
+* Show (CursorOn) or remove (CursorOff) the block cursor at the current
+* position.  The $2C byte is a BIT abs opcode that swallows the LDA #' '
+* (it reads RAM at $20A9), the same trick as SKIP2 in m6502.src.
+		LDA	#$7F
+		.BY	$2C
+CursorOff	LDA	#' '
+		LDX	ConX
+		CPX	#CON_COLS
+		BCC	ConDrawX
+		RTS
+
+
+ConDraw
+* ----------------------------------------------------------------------------
+* Draw the character in A at the cursor (ConX, ConY), or at column X, row Y
+* (ConDrawAt), inverted when ConInv=$0F: the 4x6 cell includes its spacing,
+* so adjacent inverted cells join into a bar.  A must be 32..131.
+* Uses A, X, Y.
+		LDX	ConX
+ConDrawX	LDY	ConY
+ConDrawAt	STA	Temp0
+		TXA
+		ASL				; 2 display bytes per column, C=0
+		ADC	RowLo,Y
+		STA	ConPtr
+		LDA	RowHi,Y
+		ADC	#0
+		STA	ConPtr+1
+		LDY	#0			; display offset of the pixel row
+		LDX	Temp0
+		LDA	Font01-FONT_FIRST,X
+		JSR	.0
+		LDX	Temp0
+		LDA	Font23-FONT_FIRST,X
+		JSR	.0
+		LDX	Temp0
+		LDA	Font45-FONT_FIRST,X
+.0		PHA				; two pixel rows, upper first
+		LSR
+		LSR
+		LSR
+		LSR
+		JSR	.1
+		PLA
+		AND	#$0F
+.1		EOR	ConInv
+		TAX				; X = 4 pixel row pattern
+		LDA	ExpandA,X
+		STA	(ConPtr),Y
+		INY
+		LDA	ExpandB,X
+		STA	(ConPtr),Y
+		TYA				; next pixel row: +80 bytes
+		CLC
+		ADC	#80-1
+		TAY
+		BCC	.2
+		INC	ConPtr+1
+.2		RTS
+
+
+ConScroll
+* ----------------------------------------------------------------------------
+* Move text rows 1..ConRows-1 up one row and clear row ConRows-1.  The rows
+* below (the on-screen keyboard) are left alone.  Uses A, X, Y.
+		LDA	#<{DISPBUF+CON_ROWBYTES}
+		STA	SrcPtr
+		LDA	#>{DISPBUF+CON_ROWBYTES}
+		STA	SrcPtr+1
+		LDA	#<DISPBUF
+		STA	DstPtr
+		LDA	#>DISPBUF
+		STA	DstPtr+1
+		LDX	ConRows
+		DEX
+.0		JSR	CopyRow
+		DEX
+		BNE	.0
+		INX				; DstPtr is at the last row: clear it
+		BRA	ClearRows
+
+
+ClearAt
+* ----------------------------------------------------------------------------
+* Clear X text rows (X > 0) from row A on.  Uses A, X, Y.
+		TAY
+		LDA	RowLo,Y
+		STA	DstPtr
+		LDA	RowHi,Y
+		STA	DstPtr+1
+		; fall into ClearRows
+
+ClearRows
+* ----------------------------------------------------------------------------
+* Clear X text rows (X > 0) from DstPtr on.  Uses A, X, Y.
+.0		LDY	#0
+		TYA
+.1		STA	(DstPtr),Y
+		INY
+		BNE	.1
+		INC	DstPtr+1
+.2		STA	(DstPtr),Y
+		INY
+		CPY	#CON_ROWBYTES-256
+		BNE	.2
+		JSR	NextRowDst
+		DEX
+		BNE	.0
+		RTS
+
+
+CopyRow
+* ----------------------------------------------------------------------------
+* Copy one text row (480 bytes) from SrcPtr to DstPtr and advance both.
+* Uses A, Y; preserves X.
+		LDY	#0
+.0		LDA	(SrcPtr),Y
+		STA	(DstPtr),Y
+		INY
+		BNE	.0
+		INC	SrcPtr+1
+		INC	DstPtr+1
+.1		LDA	(SrcPtr),Y
+		STA	(DstPtr),Y
+		INY
+		CPY	#CON_ROWBYTES-256
+		BNE	.1
+		CLC
+		LDA	SrcPtr
+		ADC	#CON_ROWBYTES-256
+		STA	SrcPtr
+		BCC	NextRowDst
+		INC	SrcPtr+1
+		; fall into NextRowDst
+
+NextRowDst
+* ----------------------------------------------------------------------------
+* Add the rest of a row (224 bytes, the page was already added) to DstPtr.
+		CLC
+		LDA	DstPtr
+		ADC	#CON_ROWBYTES-256
+		STA	DstPtr
+		BCC	.0
+		INC	DstPtr+1
+.0		RTS
+
+

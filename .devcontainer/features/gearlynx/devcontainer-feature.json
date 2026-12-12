@@ -15,6 +15,11 @@
             "enum": ["auto", "24.04", "26.04"],
             "default": "auto",
             "description": "Ubuntu flavour of the prebuilt binary (auto detects from /etc/os-release)."
+        },
+        "portable": {
+            "type": "boolean",
+            "default": true,
+            "description": "Store Gearlynx configuration and user data beside the installed binary."
         }
     },
     "installsAfter": [

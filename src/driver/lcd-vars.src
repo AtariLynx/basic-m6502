@@ -1,0 +1,8 @@
+ConX		.DS	1		; console cursor column 0..CON_COLS-1
+ConY		.DS	1		; console cursor row 0..ConRows-1
+ConRows		.DS	1		; console rows in use (fewer with the keyboard)
+ConInv		.DS	1		; $0F: ConDrawAt draws inverted, else $00
+ConPtr		.DS	2		; display pointer while drawing a glyph
+SrcPtr		.DS	2		; scroll source
+DstPtr		.DS	2		; scroll / clear destination
+Temp0		.DS	1		; ConDrawAt: the character

@@ -2,7 +2,7 @@
 
 ## 1. The translated BASIC alone (py65)
 
-`tools/lynx/sim/sim.src` wraps `src/m6502.src` with memory mapped host I/O;
+`tools/lynx/sim/sim.src` wraps `build/m6502-sim.src` with memory mapped host I/O;
 `tools/lynx/simbasic.py` runs it on py65's 65C02 core. No Lynx hardware is
 involved, so this isolates translation problems.
 

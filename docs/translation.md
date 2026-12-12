@@ -4,7 +4,10 @@
 together with a "universal" definition file (`SEARCH M6502`) that defined the
 6502 instruction set as macros. HandyAsm cannot read any of that, so
 `tools/lynx/m10toasm.py` performs a mechanical translation. This page
-explains the rules; the output is `src/m6502.src`.
+explains the rules. The cartridge build generates `build/m6502-full.src`;
+the simulator generates its own `build/m6502-sim.src`. The checked-in
+`src/m6502.src` is a reference translation and is not overwritten by either
+build.
 
 ## Source constructs and their translation
 
@@ -154,7 +157,7 @@ one contiguous block, so `mklynx.py strip` removes records below `$0400`.
 
 ## Validation
 
-`tools/lynx/sim/sim.src` wraps `m6502.src` with trivial memory mapped I/O
+`tools/lynx/sim/sim.src` wraps its generated interpreter with trivial memory mapped I/O
 and `tools/lynx/simbasic.py` runs it on py65 (65C02). Arithmetic, strings,
 `FOR/NEXT`, `DEF FN`, `DIM`, errors, `LIST`, `RUN`, `GET`, control-C
 and memory sizing all behaved as expected on the first assembly, which

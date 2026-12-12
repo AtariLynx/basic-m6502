@@ -1,0 +1,4 @@
+TapeGD		.DS	1		; bit 7: this LOAD/SAVE uses the GameDrive
+GdErr		.DS	1		; nonzero: the GameDrive timed out
+GdLimit		.DS	1		; GdWait time-out in frames
+GdTime		.DS	1		; GdWait start frame

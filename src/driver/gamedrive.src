@@ -1,0 +1,125 @@
+
+TapePut
+* ----------------------------------------------------------------------------
+* Write a tape byte to the GameDrive or the serial line.  Preserves A.
+		BIT	TapeGD
+		BMI	GdPut
+		JMP	SerPut
+
+
+TapeRec
+* ----------------------------------------------------------------------------
+* Start the record A1L..A2L; A = GD_READ or GD_WRITE.  The header record
+* (at POKER, in page zero) first tries to open GD_PATH: if that works the
+* whole LOAD/SAVE uses the GameDrive, else the serial line.  On the
+* GameDrive the record is one command for TAPE_SYNC, the bytes and the
+* checksum: A2-A1+3 bytes.  Uses A, X, Y.
+		PHA
+		LDA	A1L+1
+		BNE	.1			; program record: device already chosen
+		STZ	TapeGD
+		STZ	GdErr
+		LDA	#GD_PROBE		; no GameDrive: give up quickly
+		STA	GdLimit
+		LDA	#GD_OPEN
+		JSR	GdPut
+		LDX	#$FF
+.0		INX
+		LDA	GdPath,X
+		JSR	GdPut			; Z = (A = 0)
+		BNE	.0
+		JSR	GdGet			; FR_OK = 0
+		ORA	GdErr
+		BNE	.1
+		DEC	TapeGD			; $FF: GameDrive
+		LDA	#GD_TIMEOUT
+		STA	GdLimit
+.1		PLA
+		BIT	TapeGD
+		BPL	.9
+		JSR	GdPut			; the command
+		SEC				; length word, low byte first
+		LDA	A2L
+		SBC	A1L
+		TAX				; low byte of A2-A1
+		LDA	A2L+1
+		SBC	A1L+1
+		CPX	#$FD			; C = carry out of low byte + 3
+		ADC	#0
+		PHA				; high byte of the length
+		TXA
+		CLC
+		ADC	#3
+		JSR	GdPut
+		PLA
+		JMP	GdPut
+.9		RTS
+
+
+TapeEnd
+* ----------------------------------------------------------------------------
+* Finish a record.  On the GameDrive take the command's result and, after
+* the program record (A1 is past the header in page zero), close the file.
+* Returns A = 0 (Z=1) if all went well.  Uses A, Y.
+		LDA	#0
+		BIT	TapeGD
+		BPL	.9
+		JSR	GdGet			; result of the read or write
+		ORA	GdErr
+		BNE	.9
+		LDA	A1L+1
+		BEQ	.9			; header: the file stays open
+		LDA	#GD_CLOSE
+		JSR	GdPut
+		JSR	GdGet
+		ORA	GdErr
+.9		RTS
+
+
+GdPut
+* ----------------------------------------------------------------------------
+* Send A to the GameDrive: wait until AUDIN is low (it takes a byte), then
+* write it to cartridge bank 1.  Preserves A and X, Z = (A = 0); uses Y.
+		PHA
+		LDY	#0
+		JSR	GdWait
+		PLA
+		STA	RCART_1
+		RTS
+
+
+GdGet
+* ----------------------------------------------------------------------------
+* Receive a byte from the GameDrive: wait until AUDIN is high (a byte is
+* there), then read cartridge bank 0.  Preserves X; uses Y.
+		LDY	#AUDIN_BIT
+		JSR	GdWait
+		LDA	RCART_0
+		RTS
+
+
+GdWait
+* ----------------------------------------------------------------------------
+* Wait until IODAT's AUDIN bit equals Y, at most GdLimit frames.  A time-out
+* sets GdErr, after which every wait returns at once (the transfer runs
+* out without a cartridge and its result shows the error).  Uses A.
+		LDA	Frames
+		STA	GdTime
+.0		LDA	GdErr
+		BNE	.9
+		TYA
+		EOR	IODAT
+		AND	#AUDIN_BIT
+		BEQ	.9
+		LDA	Frames
+		SEC
+		SBC	GdTime
+		CMP	GdLimit
+		BCC	.0
+		STA	GdErr			; >= GdLimit, nonzero
+.9		RTS
+
+GdPath		.AS	"/BASIC.TAP"
+		.BY	0
+
+

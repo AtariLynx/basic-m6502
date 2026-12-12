@@ -4,7 +4,10 @@
 (header block, `.IN 6502:include/harddefs.i`, configuration equates, code
 from `.OR`, system sources included at the end — here the BASIC interpreter
 is included *before* the driver because the driver refers to BASIC's
-equates). It provides:
+equates). Existing serial, GameDrive and LCD routines and their variable
+declarations are included from `src/driver/`; shared hooks, initialization
+and IRQ remain in `basic.src`. These fragments are not yet independently
+selectable. It provides:
 
 1. start-up and hardware initialisation,
 2. the BASIC I/O hooks `OUTCH`, `CQINCH`, `ISCNTC`, `CZGETL`,
