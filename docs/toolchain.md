@@ -27,6 +27,45 @@ and `src:` (src/) and `build:` (build/), and sets the Amiga current
 directory to `build:` (override with `HANDY_CWD`). HandyAsm options are
 `+O` output, `+L` listing, `+S` symbols, `+D` define, `+I` include path.
 
+### Building an unencrypted ROM on AmigaOS
+
+`Makefile.amiga` is for the `make` executable in the project root. With the
+project available on an Amiga volume, create the existing `build` directory
+and assign `src:` and `6502:` to its `src` directory, `build:` to `build`,
+and `handy:` to `tools/handy`. For example, replace `Work:basic` below with
+the actual project location:
+
+```text
+Assign src: Work:basic/src
+Assign 6502: Work:basic/src
+Assign build: Work:basic/build
+Assign handy: Work:basic/tools/handy
+CD Work:basic/src
+Work:basic/make -f Work:basic/Makefile.amiga
+```
+
+Use the physical project path for `CD`, rather than the `src:` assign: the
+makefile uses parent-relative `/build/...` paths. The translated
+`build/m6502-full.src` and `build/m6502-nodisk.src`, and generated
+`src/font4x6.src`, `src/titlepal.src` and `src/titleimg.src`, must already
+exist. The default configuration enables SERIAL, LCD, KEYBOARD and GAMEDRIVE.
+The `assemble` target builds only `basic.bin` and `title.bin`.
+
+HandyROM needs `basic_lynx.bin`, which is not the raw assembler output.
+After assembling BASIC, run this on a system with Python 3, from the project
+root, then run make again:
+
+```sh
+python3 tools/lynx/mklynx.py strip build/basic.bin build/basic_lynx.bin
+```
+
+Make stops for this conversion when `basic_lynx.bin` is absent or older than
+`basic.bin`. It then invokes HandyROM with `src:basic.hsf`, producing
+`build/basic.rom`. This ROM is unencrypted; this makefile does not generate
+an encrypted ROM or `.lnx`. `asmstrip` is not a substitute for the `strip`
+step above: it produces raw bytes rather than the required HandyAsm BIN
+records.
+
 ### The HandyAsm division-by-zero under vamos
 
 After a successful assembly HandyAsm prints statistics including "lines per
