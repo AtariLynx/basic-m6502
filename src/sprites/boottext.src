@@ -1,0 +1,51 @@
+boottextdata
+; Handy Sprite Image Data
+; Bits per Pixel = 2
+; Next data is down-right
+	.BYTE	$14,$78,$b3,$e8,$8a,$82,$8a,$1f,$10,$14,$10,$54,$12,$40
+	.BYTE	$28,$8e,$a0,$28,$a8,$28
+	.BYTE	$13,$78,$b0,$4f,$81,$04,$04,$44,$fa,$20,$22,$20,$09,$4c
+	.BYTE	$22,$22,$23,$26,$82
+	.BYTE	$13,$78,$b0,$4f,$81,$04,$05,$04,$fa,$08,$22,$28,$09,$40
+	.BYTE	$be,$05,$41,$01,$04
+	.BYTE	$14,$78,$b3,$88,$82,$08,$0f,$c4,$44,$04,$44,$46,$5d,$00
+	.BYTE	$07,$e2,$22,$02,$08,$20
+	.BYTE	$14,$78,$b3,$88,$8a,$82,$8f,$c4,$10,$50,$10,$46,$65,$00
+	.BYTE	$05,$3e,$22,$28,$2a,$0a
+	.BYTE	$02,$00
+	.BYTE	$02,$00
+	.BYTE	$02,$00
+	.BYTE	$1d,$b5,$44,$44,$35,$11,$51,$47,$c2,$8a,$82,$08,$8a,$42
+	.BYTE	$31,$09,$e1,$8f,$41,$50,$41,$40,$28,$87,$a0,$22,$22,$22
+	.BYTE	$00
+	.BYTE	$1d,$b4,$44,$44,$39,$11,$01,$11,$0c,$cc,$11,$15,$10,$0c
+	.BYTE	$50,$33,$c2,$91,$8f,$c1,$04,$44,$41,$14,$f4,$04,$45,$44
+	.BYTE	$40
+	.BYTE	$1d,$ad,$45,$14,$d4,$45,$05,$1f,$08,$08,$22,$2a,$29,$08
+	.BYTE	$c4,$24,$82,$90,$0a,$f0,$41,$51,$40,$45,$3b,$00,$41,$50
+	.BYTE	$40
+	.BYTE	$1d,$b4,$44,$44,$35,$11,$01,$17,$c0,$82,$08,$8a,$8a,$42
+	.BYTE	$31,$09,$e1,$48,$c7,$e0,$82,$22,$20,$8a,$7a,$00,$82,$a2
+	.BYTE	$20
+	.BYTE	$1d,$b5,$44,$45,$33,$05,$44,$5f,$28,$2a,$08,$22,$21,$aa
+	.BYTE	$82,$0a,$9e,$10,$fc,$41,$04,$44,$40,$a2,$1e,$a8,$20,$88
+	.BYTE	$88
+	.BYTE	$00
+; 250 total image bytes
+boottext
+; Handy Sprite
+	.BYTE	TWO_PER_PIXEL+NORMAL_SPRITE ; Control 0
+	.BYTE	RELOAD_HVST ; Control 1
+	.BYTE	$00 ; Control 2
+	.WORD	$0000	; Next Sprite
+	.WORD	boottextdata	; ImageData
+	.WORD	20	; HPos
+	.WORD	83	; VPos
+	.WORD	$0100	; HSize
+	.WORD	$0100	; VSize
+	.WORD	$0000	; Stretch
+	.WORD	$0000	; Tilt
+	; Palette
+	.BYTE	$08,$90
+
+

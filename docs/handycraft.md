@@ -112,7 +112,7 @@ select it. The choices (names from the program; explanations from *Epyx*):
 | `Edit Sprite Center` | reference point that is placed at the sprite's position |
 | `Edit Color Tables` | see [Colours](#colours); `Grab Sprite` is here too |
 | `Edit Particulars` | flips, `Compacted Data`/`Literal Data`, trimming, first drawing direction, which SCB fields to reload, palette reload, bits per pixel |
-| `Edit Scale Sample`, `Edit Scale-3 Table` | preview of scaling. Do not use Scale-3: it sets `ALGO_3`, which `harddefs.i` marks as broken in the hardware |
+| `Edit Scale Sample`, `Edit Scale-3 Table` | preview of scaling; the first also has the [position](#position-and-order) and velocity. Do not use Scale-3: it sets `ALGO_3`, which `harddefs.i` marks as broken in the hardware |
 | `Use Palette` | make the sprite's palette the palette of the screen |
 
 *Trim edges* removes pixels of Lynx pen 0 around the image. Bits per pixel can
@@ -138,6 +138,32 @@ The `Data Pixel` column decides the bits per pixel:
 | `Edit 1`–`Edit 3` | edit a preset |
 
 The choice is also used for the next sprites you paste.
+
+### Position and order
+
+All of this section is *code*.
+
+**Position.** Drag a sprite with the left mouse button. There is no live display
+of the coordinates; to see them:
+
+- `e`, then `Edit Scale Sample`: the `POSITION` fields `X :` and `Y :` show the
+  position and accept exact values. Leave with `OK!`; `CANCEL` restores the old
+  values.
+- `w`: the same numbers are written as `HPos` and `VPos`.
+
+The position is that of the reference point (`Edit Sprite Center`), not of the
+top left corner. A new sprite starts at 80, 51, the middle of the 160×102
+window. If a sprite moves by itself, set its `VELOCITY` fields in the same
+window to 0, or freeze everything with `z`.
+
+**Order.** A new sprite is in front of the others. `B` puts the selected sprite
+behind all others; there is no key for the opposite. To set a complete order,
+select each sprite and press `B`, starting with the front one and ending with
+the one at the back.
+
+On the Lynx the order is that of the SCB chain: the first SCB is drawn first
+and so is at the back. HandyCraft's order does not set `Next Sprite`; fill it in
+yourself or link the SCBs in your program.
 
 ### Writing source
 
@@ -290,12 +316,12 @@ ignores them when they come from HandyCraft (*code*).
 | `v` | close the Workbench | `V` | open the Workbench |
 | `w` | write the selected sprite | `W` | write all sprites, a file each |
 | `x` | double size on/off | | |
-| `z` | freeze on/off | `Z` | movement in z on/off |
+| `z` | freeze on/off | `Z` | automatic zoom of the selected sprite on/off; not its order (*code*) |
 | `/` `?` `HELP` | list of commands | Space | screen to the front/back (*code*) |
 | `+` `-` | longer/shorter frame delay (*code*) | | |
 
-Left mouse button: select a sprite. Right button and moving sideways: scale
-it. `d`, `1`, `3`, `4` and `7` do something too, but are not documented; `d`
+Left mouse button: select a sprite, or drag it (*code*). Right button and moving
+sideways: scale it. `d`, `1`, `3`, `4` and `7` do something too, but are not documented; `d`
 switched the compression method until version 1.51 dropped the choice.
 
 RightAmiga-X clears a text field in a requester.
