@@ -7,6 +7,14 @@ LCD, keyboard and GameDrive, verify feature-specific symbols and reject
 keyboard without LCD. This checks assembly, not device behavior. The
 emulator and hardware tests below are still needed for runtime behavior.
 
+## Boot screen
+
+`python3 -m unittest discover -s tools/lynx` includes a check that the linked
+boot screen sprites decode to the same picture as the single sprite. Both
+versions were also booted in Gearlynx 1.2.40 through the real boot ROM: the
+frame buffer (`$0400`) and the LCD colours match the generated picture in every
+pixel, and BASIC starts afterwards. Not yet tried on hardware.
+
 ## 1. The translated BASIC alone (py65)
 
 `tools/lynx/sim/sim.src` wraps `build/m6502-sim.src` with memory mapped host I/O;
@@ -83,7 +91,7 @@ rom inputfile`.
 
 What was verified this way (Gearlynx 1.2.40):
 
-- `.lnx` boots through the real boot ROM and the Epyx boot block; `.o` boots directly
+- `.lnx` boots through the real boot ROM and the Epyx boot block
 - banner, auto-answered start-up dialogue, `43774 BYTES FREE`
 - `PRINT`, floating point, strings, `FOR/NEXT`, program entry, `RUN`, `LIST`,
   `PEEK`, `GET`, lower case input converted to upper case

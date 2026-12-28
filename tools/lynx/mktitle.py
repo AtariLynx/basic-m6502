@@ -2,22 +2,32 @@
 """
 mktitle.py - generate the boot screen of the BASIC cartridge (file 0).
 
-Draws the 160x102 picture (a 6502 chip on a circuit board, with the title
-in the console's own 3x5 font) and writes it as HandyAsm source:
+Draws the 160x102 picture in three layers, using the console's own 3x5 font:
+the circuit board (back), a 65C02 chip with its pins (chip) and the title
+lines (text).  The layers feed both versions of the boot screen:
 
-  src/titlepal.src   the 32 palette bytes (GREEN0-15, BLUERED0-15)
-  src/titleimg.src   TitleData: a literal 4 bit per pixel sprite, one line
-                     per display line, ended by a zero offset byte
+  SRCDIR/titlepal.src    HandyAsm source of the 32 palette bytes (GREEN0-15,
+                         BLUERED0-15), shared by both versions
+  SRCDIR/titleimg.bin    title.src: the whole picture as one literal 4 bit
+                         per pixel sprite
+  SRCDIR/titleback.bin   titlelinked.src: the layers as packed sprites of
+  SRCDIR/titlechip.bin   2 or 3 bits per pixel, trimmed to their bounding
+  SRCDIR/titletext.bin   boxes
+  SRCDIR/titleparts.i    titlelinked.src: position and pens of each layer
 
-title.src puts the palette first (the boot block copies the first 32 bytes
-of file 0 to the palette), then the sprite control block, then the data.
-Pen 0 is the background; the sprite is a background sprite, so it paints
-every pixel of the screen.
+With --iff the picture and its layers are also written as IFF ILBM files for
+Deluxe Paint on the Amiga; the colour numbers equal the Lynx pen numbers.
 
-Usage: mktitle.py src/titlepal.src src/titleimg.src [preview.ppm]
+title*.src put the palette first (the boot block copies the first 32 bytes
+of file 0 to the palette), then the sprite control block(s), then the data.
+Pen 0 is the board colour in the back layer and transparent in the others.
+
+Usage: mktitle.py SRCDIR [--iff DIR] [--preview FILE.ppm]
 """
-import sys
+import argparse
 import os
+import struct
+import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mkfont import GLYPHS                       # noqa: E402
@@ -28,6 +38,8 @@ BG = '#021'                                     # pen 0: board green
 TRACE, PAD, CHIP, PIN, LABEL = '#253', '#4A6', '#222', '#AAB', '#DDD'
 EDGE, NOTCH, TITLE, SUB = '#444', '#111', '#FFF', '#7C9'
 COLOURS = [BG, TRACE, PAD, CHIP, PIN, LABEL, EDGE, NOTCH, TITLE, SUB]
+
+CX, CY, CW, CH = 40, 24, 80, 30                 # the chip's body
 
 NOTCH_SHAPE = ["..##..", ".####.", "######", "######", ".####.", "..##.."]
 
@@ -55,27 +67,54 @@ class Picture:
         self.text(s, (W - width) // 2, y, col, scale)
 
 
-def draw():
+def draw_back():
     p = Picture()
-    cx, cy, cw, ch = 40, 24, 80, 30             # the chip
-    for k in range(20):                         # pins, every third with a trace
-        x = cx + 2 + k * 4
-        p.rect(x, cy - 6, 2, 6, PIN)
-        p.rect(x, cy + ch, 2, 6, PIN)
-        if k % 3 == 0:
-            p.rect(x, 0, 1, cy - 6, TRACE)
-            p.rect(x, cy + ch + 6, 1, 14, TRACE)
-            p.rect(x - 1, cy + ch + 19, 3, 3, PAD)
-    p.rect(cx, cy, cw, ch, CHIP)
-    p.rect(cx, cy, cw, 1, EDGE)
+    for k in range(0, 20, 3):                   # a trace at every third pin
+        x = CX + 2 + k * 4
+        p.rect(x, 0, 1, CY - 6, TRACE)
+        p.rect(x, CY + CH + 6, 1, 14, TRACE)
+        p.rect(x - 1, CY + CH + 19, 3, 3, PAD)
+    return p
+
+
+def draw_chip():
+    p = Picture()
+    for k in range(20):                         # pins
+        x = CX + 2 + k * 4
+        p.rect(x, CY - 6, 2, 6, PIN)
+        p.rect(x, CY + CH, 2, 6, PIN)
+    p.rect(CX, CY, CW, CH, CHIP)
+    p.rect(CX, CY, CW, 1, EDGE)
     for r, row in enumerate(NOTCH_SHAPE):       # pin 1 notch
         for i, c in enumerate(row):
             if c == '#':
-                p.rect(cx + 3 + i, cy + ch // 2 - 3 + r, 1, 1, NOTCH)
-    p.ctext("6502", cy + 7, LABEL, 3)
+                p.rect(CX + 3 + i, CY + CH // 2 - 3 + r, 1, 1, NOTCH)
+    p.ctext("65C02", CY + 7, LABEL, 3)
+    return p
+
+
+def draw_text():
+    p = Picture()
     p.ctext("MICROSOFT BASIC", 84, TITLE)
     p.ctext("8K VERSION 1.1  -  ATARI LYNX", 92, SUB)
     return p
+
+
+def compose(layers):
+    p = Picture()
+    for layer in layers:
+        for y in range(H):
+            for x in range(W):
+                if layer.px[y][x]:
+                    p.px[y][x] = layer.px[y][x]
+    return p
+
+
+def trim(pic):
+    """Position and pixels of the bounding box of everything but pen 0."""
+    ys = [y for y in range(H) if any(pic.px[y])]
+    xs = [x for x in range(W) if any(row[x] for row in pic.px)]
+    return xs[0], ys[0], [row[xs[0]:xs[-1] + 1] for row in pic.px[ys[0]:ys[-1] + 1]]
 
 
 def nibbles(col):
@@ -101,16 +140,111 @@ def write_image(path, pic):
     # pixels (left pixel in the high nibble) and a zero pad byte, so the
     # line data never ends on the exact byte the hardware stops at; the
     # two extra pen 0 pixels fall right of the screen and are clipped.
-    with open(path, 'w') as f:
-        f.write("* Generated by tools/lynx/mktitle.py -- do not edit.\n")
-        f.write("* Boot screen: literal 4 bpp sprite, %dx%d.\n" % (W, H))
-        f.write("TitleData\n")
+    with open(path, 'wb') as f:
         for row in pic.px:
             data = [row[x] << 4 | row[x + 1] for x in range(0, W, 2)] + [0]
-            line = [len(data) + 1] + data
-            for i in range(0, len(line), 16):
-                f.write("\t\t.BY\t" + ",".join("$%02X" % v for v in line[i:i + 16]) + "\n")
-        f.write("\t\t.BY\t$00\t\t\t; end of the sprite\n")
+            f.write(bytes([len(data) + 1] + data))
+        f.write(b"\0")                          # end of the sprite
+
+
+def pack_line(values, bpp):
+    """Suzy packed line data: the cheapest mix of runs and literal packets."""
+    n = len(values)
+    best = [(0, None)] * (n + 1)                # bits from here on, packet
+    for i in range(n - 1, -1, -1):
+        choices = []
+        for k in range(1, min(16, n - i) + 1):
+            choices.append((5 + bpp * k + best[i + k][0], (True, k)))
+            # a run of 1 would be the header 00000, the end of line mark
+            if k > 1 and len(set(values[i:i + k])) == 1:
+                choices.append((5 + bpp + best[i + k][0], (False, k)))
+        best[i] = min(choices)
+    bits, i = "", 0
+    while i < n:
+        literal, k = best[i][1]
+        bits += "%d%s" % (literal, format(k - 1, "04b"))
+        for v in values[i:i + (k if literal else 1)]:
+            bits += format(v, "0%db" % bpp)
+        i += k
+    # Suzy loses a line's last pixel if its last bit is bit 0 of the last
+    # byte: at least one zero bit must follow.
+    bits += "0" * (8 - len(bits) % 8)
+    return bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8))
+
+
+def write_packed(path, rows, transparent):
+    """Write a packed sprite; return its bits per pixel and its pens."""
+    pens = sorted({0} | {pen for row in rows for pen in row})
+    bpp = max(1, (len(pens) - 1).bit_length())
+    with open(path, 'wb') as f:
+        for row in rows:
+            if transparent:                     # nothing to draw at the end
+                while row and row[-1] == 0:
+                    row = row[:-1]
+            data = pack_line([pens.index(p) for p in row], bpp)
+            f.write(bytes([len(data) + 1]) + data)
+        f.write(b"\0")                          # end of the sprite
+    return bpp, pens + [0] * ((1 << bpp) - len(pens))
+
+
+def write_parts(srcdir, layers):
+    names = {1: "ONE", 2: "TWO", 3: "THREE", 4: "FOUR"}
+    with open(os.path.join(srcdir, "titleparts.i"), 'w', newline="\n") as f:
+        f.write("* Generated by tools/lynx/mktitle.py -- do not edit.\n")
+        f.write("* Position, depth and pens (two per byte) of the sprites in titlelinked.src.\n")
+        for name, (x, y, rows) in layers:
+            bpp, pens = write_packed(os.path.join(srcdir, "title%s.bin" % name),
+                                     rows, name != "back")
+            label = name.upper()
+            f.write("\n%s_HPOS\t.EQ\t%d\n" % (label, x))
+            f.write("%s_VPOS\t.EQ\t%d\n" % (label, y))
+            f.write("%s_BITS\t.EQ\t%s_PER_PIXEL\n" % (label, names[bpp]))
+            for i in range(0, len(pens), 2):
+                f.write("%s_PENS%X%X\t.EQ\t$%X%X\n" % (label, i, i + 1, pens[i], pens[i + 1]))
+
+
+def byterun1(row):
+    """IFF ByteRun1 compression of one bitplane line."""
+    out, i = b"", 0
+    while i < len(row):
+        n = 1
+        while i + n < len(row) and n < 128 and row[i + n] == row[i]:
+            n += 1
+        if n > 1:
+            out += bytes([257 - n, row[i]])
+        else:
+            while i + n < len(row) and n < 128 and row[i + n] != row[i + n - 1]:
+                n += 1
+            if i + n < len(row):
+                n = max(1, n - 1)               # leave the pair to a run
+            out += bytes([n - 1]) + row[i:i + n]
+        i += n
+    return out
+
+
+def write_iff(path, rows, transparent):
+    """Write a 16 colour low resolution ILBM; pen 0 can be transparent."""
+    def chunk(name, data):
+        return name + struct.pack(">I", len(data)) + data + b"\0" * (len(data) % 2)
+
+    width, planes = len(rows[0]), 4
+    body = b""
+    for row in rows:
+        for plane in range(planes):
+            line = bytearray((width + 15) // 16 * 2)
+            for x, pen in enumerate(row):
+                if pen >> plane & 1:
+                    line[x // 8] |= 0x80 >> x % 8
+            body += byterun1(bytes(line))
+    # masking 2 = transparent colour, compression 1 = ByteRun1, 10:11 pixels
+    # and a 320x200 page, as Deluxe Paint writes them on an NTSC Amiga
+    bmhd = struct.pack(">HHhhBBBBHBBhh", width, len(rows), 0, 0, planes,
+                       2 if transparent else 0, 1, 0, 0, 10, 11, 320, 200)
+    cmap = b"".join(bytes(v * 17 for v in nibbles(c)) for c in COLOURS)
+    form = b"ILBM" + chunk(b"BMHD", bmhd) + chunk(b"CMAP", cmap.ljust(3 << planes, b"\0"))
+    form += chunk(b"CAMG", struct.pack(">I", 0)) + chunk(b"BODY", body)
+    with open(path, 'wb') as f:
+        f.write(chunk(b"FORM", form))
 
 
 def write_preview(path, pic):
@@ -121,16 +255,28 @@ def write_preview(path, pic):
                 f.write(bytes(v * 17 for v in nibbles(COLOURS[pen])))
 
 
-def main(argv):
-    if len(argv) < 3:
-        raise SystemExit(__doc__)
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("srcdir")
+    ap.add_argument("--iff", metavar="DIR")
+    ap.add_argument("--preview", metavar="FILE.ppm")
+    args = ap.parse_args()
     assert len(COLOURS) <= 16
-    pic = draw()
-    write_palette(argv[1])
-    write_image(argv[2], pic)
-    if len(argv) > 3:
-        write_preview(argv[3], pic)
+    back, chip, text = draw_back(), draw_chip(), draw_text()
+    pic = compose([back, chip, text])
+    layers = [("back", (0, 0, back.px)), ("chip", trim(chip)), ("text", trim(text))]
+    write_palette(os.path.join(args.srcdir, "titlepal.src"))
+    write_image(os.path.join(args.srcdir, "titleimg.bin"), pic)
+    write_parts(args.srcdir, layers)
+    if args.iff:
+        os.makedirs(args.iff, exist_ok=True)
+        write_iff(os.path.join(args.iff, "bootscreen.iff"), pic.px, False)
+        for name, (_, _, rows) in layers:
+            write_iff(os.path.join(args.iff, "boot%s.iff" % name), rows, name != "back")
+    if args.preview:
+        write_preview(args.preview, pic)
 
 
 if __name__ == '__main__':
-    main(sys.argv)
+    main()

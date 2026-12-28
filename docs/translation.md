@@ -125,7 +125,7 @@ is still skipped, so they become external symbols the driver provides.
 To generate an interpreter without these commands and hooks, pass
 `--define DISKO=0` to the translator. The Lynx build generates both
 variants; `basic.src` selects the no-LOAD/SAVE variant when neither the
-`SERIAL` nor the `GAMEDRIVE` assembler symbol is defined.
+`SERIAL` nor the `GAMEDRIVE` assembler symbol is 1.
 
 ### Page boundary guard for `JSR PUSHF`
 
@@ -147,14 +147,26 @@ Symbols BASIC then needs from the driver: `OUTCH`, `CQINCH`, `ISCNTC`,
 start), `STOP` (control-C), `SCRTCH`, `ERRFIN`, `BRKTXT` (LOAD aborts),
 `STKEND`, `LASTWR`, `ROMLOC`, `ZPEND`.
 
-### Why the page zero records are dropped from the `.bin`
+### Page zero is only reserved
 
-With `ROMSW=1` the assembler still emits bytes for page zero (`JMP INIT` at
-`START`, the `CHRGET` code, `RNDX`, constant bytes) — on a real ROM build
-they were simply not burned. `INIT` recreates all of them at run time
-(`MOVCHG` copies `CHRGET`…`RNDX+4` from `INITAT`, `START`/`RDYJSR`/`USRPOK`/
-`ADRAYI`/`ADRGAY` are written explicitly). The Lynx cartridge loader loads
-one contiguous block, so `mklynx.py strip` removes records below `$0400`.
+`m6502.asm` has code and data in page zero (`JMP INIT` at `START`, the
+`CHRGET` code, `RNDX`, constant bytes) even with `ROMSW=1`; on a real ROM
+build they were simply not burned. `INIT` recreates what is needed at run
+time (`MOVCHG` copies `CHRGET`…`RNDX+4` from `INITAT`, `START`/`RDYJSR`/
+`USRPOK`/`ADRAYI`/`ADRGAY` are written explicitly).
+
+HandyROM uses the lowest address in a `.bin` as the load address, which must
+be `$0400`. With `ROMSW=1` the translator therefore replaces every page zero
+statement that emits bytes by a `.DS` of the same size and keeps the original
+in the comment:
+
+```
+CHRGET	.DS	2		;INCREMENT THE WHOLE TXTPTR. (LYNX: WAS INC CHRGET+7)
+```
+
+The labels keep their addresses, and `basic.bin` can go to HandyROM as it is.
+It stops with an error for a statement whose size it cannot determine. With
+`--define ROMSW=0` the code and data are kept: `INIT` does not copy them then.
 
 ## Validation
 
@@ -170,7 +182,6 @@ tools/lynx/sim/build-sim.sh -i program.txt      # see testing.md
 
 ## Output size
 
-`m6502.src` assembles to 8354 bytes at `$1000`–`$30A1` (plus 70 bytes of
-page zero data that are dropped), no errors. LOAD/SAVE added 119 bytes
+`m6502.src` assembles to 8354 bytes at `$1000`–`$30A1`, no errors. LOAD/SAVE added 119 bytes
 (keywords, dispatch entries, the Apple routines) and the `PUSHF` guard
 currently one `NOP`.

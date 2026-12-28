@@ -26,10 +26,6 @@ The Amiga executables in `tools/handy` are run with `vamos` from amitools,
 which emulates just enough of AmigaOS to run CLI programs. This avoids a
 full Amiga emulator (WinUAE/FS-UAE) and keeps the build scriptable.
 
-The HandyAsm assembler itself (`asm`) was missing from `tools/handy`; it was
-extracted from the `handy-16-amigahd.hdf` hard disk image in the
-`AtariLynx/handy-amiga` repository with `xdftool` and added to the folder.
-
 ## D4 — Patch HandyAsm at build time for vamos
 
 HandyAsm crashes under vamos at the end of an error free assembly of more
@@ -128,9 +124,8 @@ The user has the Lynx boot ROM for Gearlynx, so the primary artefact is a
 directory and hash, encrypted with the published Epyx private key, and
 written over the first 410 bytes. The whole pipeline (buildchk, premod,
 RSA, postmod, buildrom) is reimplemented in Python (`tools/lynx/lynxcrypt.py`)
-and verified byte-for-byte against the example in that repository. A BS93
-`.o` file is produced as well for emulators and ComLynx loaders, and the
-unencrypted `.rom` for Howard/Handebug style use.
+and verified byte-for-byte against the example in that repository. The
+unencrypted `.rom` is kept for Howard/Handebug style use.
 
 ## D14 — Dev container features for vamos and Gearlynx (User)
 
@@ -336,6 +331,5 @@ AUDIN is low, receive with `LDA RCART_0` when it is high). The driver uses
   GameDrive only with that flag; the real cartridge's requirement is not
   documented (LynxGDLib only says the EEPROM field "must be set
   correctly"), so this value is the emulator's reading, not yet confirmed
-  on hardware. The BS93 file (`basic.o`) has no header and always uses the
-  serial line.
+  on hardware.
 - **Cost**: 215 bytes of driver code, 4 page zero bytes.

@@ -108,8 +108,7 @@ Measurements from HandyAsm object blocks, **before modularization**:
 | Full loadable image | 11,426 | `$0400`–`$30A1`, including the gap |
 
 These are not feature-by-feature sizes or a minimal embedded driver. The
-interpreter also emits 70 page-zero initialization bytes, which the
-cartridge build drops; runtime reservations such as zero page, stack, input,
+interpreter emits no page-zero bytes (`INIT` writes them); runtime reservations such as zero page, stack, input,
 serial ring buffer and LCD framebuffer are not included in the table.
 
 ## Suggested implementation and validation

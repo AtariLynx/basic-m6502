@@ -11,7 +11,7 @@ emulates `exec.library`/`dos.library` calls on top of a 68000 CPU core
 
 | Tool | Purpose here |
 | --- | --- |
-| `asm` | HandyAsm 1.12 (doc: `HandyAsm_1.3.3.doc`), 65C02 cross assembler. Extracted from `handy-16-amigahd.hdf` (`Handy/asm`) — it was missing from the folder. |
+| `asm` | HandyAsm 1.12 (doc: `HandyAsm_1.3.3.doc`), 65C02 cross assembler |
 | `handyrom` | HandyROM A0.07: builds the cartridge image from a `.hsf` specification |
 | `asmstrip`, `cmpbin`, `download`, `Handebug`, … | Not used by the build; kept as the complete kit |
 
@@ -40,31 +40,22 @@ Assign src: Work:basic/src
 Assign 6502: Work:basic/src
 Assign build: Work:basic/build
 Assign handy: Work:basic/tools/handy
-CD Work:basic/src
+CD src:
 Work:basic/make -f Work:basic/Makefile.amiga
 ```
 
-Use the physical project path for `CD`, rather than the `src:` assign: the
-makefile uses parent-relative `/build/...` paths. The translated
+The makefile names build output with the `build:` assign and sources relative
+to `src:`, so `src:` must be the current directory. The translated
 `build/m6502-full.src` and `build/m6502-nodisk.src`, and generated
-`src/font4x6.src`, `src/titlepal.src` and `src/titleimg.src`, must already
-exist. The default configuration enables SERIAL, LCD, KEYBOARD and GAMEDRIVE.
+`src/font4x6.src`, `src/titlepal.src`, `src/titleparts.i` and `src/title*.bin`,
+must already exist. The default configuration enables SERIAL, LCD, KEYBOARD and GAMEDRIVE.
 The `assemble` target builds only `basic.bin` and `title.bin`.
 
-HandyROM needs `basic_lynx.bin`, which is not the raw assembler output.
-After assembling BASIC, run this on a system with Python 3, from the project
-root, then run make again:
-
-```sh
-python3 tools/lynx/mklynx.py strip build/basic.bin build/basic_lynx.bin
-```
-
-Make stops for this conversion when `basic_lynx.bin` is absent or older than
-`basic.bin`. It then invokes HandyROM with `src:basic.hsf`, producing
-`build/basic.rom`. This ROM is unencrypted; this makefile does not generate
-an encrypted ROM or `.lnx`. `asmstrip` is not a substitute for the `strip`
-step above: it produces raw bytes rather than the required HandyAsm BIN
-records.
+The default target assembles `basic.bin` and `title.bin` and then invokes
+HandyROM with `src:basic.hsf`, producing `build/basic.rom`. As in the SDK
+examples, HandyROM reads the assembler output directly; no conversion is
+needed ([why](translation.md#page-zero-is-only-reserved)). This ROM is
+unencrypted; this makefile does not generate an encrypted ROM or `.lnx`.
 
 ### The HandyAsm division-by-zero under vamos
 
@@ -104,8 +95,9 @@ or use the dev container feature `.devcontainer/features/vamos`.
 | --- | --- |
 | `m10toasm.py` | MACRO-10 → HandyAsm translator ([translation.md](translation.md)) |
 | `mkfont.py` | Generates `src/font4x6.src` from ASCII art glyph definitions |
+| `mktitle.py` | Generates the boot screen: palette, sprite data for both versions and IFF files ([cartridge.md](cartridge.md#the-boot-screen)). `test_mktitle.py` checks that both versions show the same picture |
 | `epyxbin.py` | Reader/writer for HandyAsm's `.bin` object format |
-| `mklynx.py` | `strip` page zero records, `bs93` file, `romdir` (buildchk), `encrypt` (premod/RSA/postmod/buildrom), `lnx` header |
+| `mklynx.py` | `romdir` (buildchk), `encrypt` (premod/RSA/postmod/buildrom), `lnx` header |
 | `lynxcrypt.py` | The Epyx cartridge security algorithms (hash, difference coding, RSA with the private key); `python3 lynxcrypt.py <handy-encryption/example/complete>` runs a self test against the original tool outputs |
 | `sym2txt.py` | HandyAsm binary symbol file → `NAME EQU $ADDR` text for Gearlynx |
 | `glmcp.py` | Gearlynx MCP (HTTP) client used for headless testing |
@@ -126,7 +118,8 @@ HandyROM):
 
 Each `.DS`/`.OR` writes a new origin record, so a source with scattered
 `.DS` reservations produces many small blocks. HandyROM takes the lowest
-and highest address of a `.bin` as the file's RAM destination and size.
+and highest address of a `.bin` as the file's RAM destination and size. The
+blocks may be in any order; gaps between them are filled with zeros.
 
 ## HandyAsm symbol file
 
@@ -141,8 +134,7 @@ text file automatically when it is named like the ROM (`basic.sym` next to
    `build/m6502-nodisk.src` (the latter with `--define DISKO=0`)
 2. `mkfont.py src/font4x6.src`
 3. HandyAsm `basic.src` → `build/basic.bin`, `.lst`, `.hsym` (+ `sym2txt.py` → `.sym`)
-4. HandyAsm `title.src` → `build/title.bin`
-5. `mklynx.py strip` → `build/basic_lynx.bin` ($0400…, page zero records dropped); `mklynx.py bs93` → `build/basic.o`
-6. HandyROM `src/basic.hsf` → `build/basic.rom`
-7. `mklynx.py romdir` → `build/boot/{romsize.i,romdir.i,checkstring.src}`; HandyAsm `boot.src` → `boot.bin`, `boot2.bin`
-8. `mklynx.py encrypt` → `build/basic_enc.rom`; `mklynx.py lnx` → `build/basic.lnx`
+4. HandyAsm `title.src` (`--linked-title`: `titlelinked.src`) → `build/title.bin`
+5. HandyROM `src/basic.hsf` → `build/basic.rom`
+6. `mklynx.py romdir` → `build/boot/{romsize.i,romdir.i,checkstring.src}`; HandyAsm `boot.src` → `boot.bin`, `boot2.bin`
+7. `mklynx.py encrypt` → `build/basic_enc.rom`; `mklynx.py lnx` → `build/basic.lnx`

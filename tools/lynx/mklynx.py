@@ -2,15 +2,6 @@
 """
 mklynx.py - post-assembly steps for the BASIC cartridge.
 
-  mklynx.py strip  basic.bin basic_lynx.bin
-        Drop the page zero records from the HandyAsm output.  BASIC's ROM
-        configuration rebuilds page zero in INIT; the cartridge loader can
-        only load one contiguous block, which must start at $0400.
-
-  mklynx.py bs93   basic_lynx.bin basic.o
-        Wrap the loadable image in a BS93 homebrew header (as produced by the
-        BLL tools) for emulators: 80 08 <addr hi lo> <size hi lo> 'BS93'.
-
   mklynx.py romdir basic.rom bootdir/
         Generate romsize.i, romdir.i and checkstring.src for boot/boot.src
         from an unencrypted HandyROM image (the job of buildchk).
@@ -29,35 +20,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import epyxbin          # noqa: E402
 import lynxcrypt        # noqa: E402
-
-LOAD_ADDRESS = 0x0400
-
-
-def cmd_strip(src, dst):
-    run, blocks = epyxbin.parse_bin(open(src, "rb").read())
-    kept = [(a, c) for a, c in blocks if a >= LOAD_ADDRESS]
-    dropped = [(a, c) for a, c in blocks if a < LOAD_ADDRESS]
-    lo, hi = epyxbin.extent(kept)
-    if lo != LOAD_ADDRESS:
-        raise SystemExit("first loadable byte is $%04X, expected $%04X" % (lo, LOAD_ADDRESS))
-    # merge into one contiguous block so the cartridge directory has one entry
-    image = bytearray(hi - lo)
-    for a, c in kept:
-        image[a - lo:a - lo + len(c)] = c
-    epyxbin.write_bin(dst, [(lo, bytes(image))], run)
-    print("%s: $%04X-$%04X (%d bytes), dropped %d page zero bytes" %
-          (dst, lo, hi - 1, hi - lo, sum(len(c) for a, c in dropped)))
-
-
-def cmd_bs93(src, dst):
-    run, blocks = epyxbin.parse_bin(open(src, "rb").read())
-    lo, hi = epyxbin.extent(blocks)
-    image = bytearray(hi - lo)
-    for a, c in blocks:
-        image[a - lo:a - lo + len(c)] = c
-    hdr = bytes([0x80, 0x08]) + struct.pack(">HH", lo, len(image)) + b"BS93"
-    open(dst, "wb").write(hdr + image)
-    print("%s: BS93 image, load/run $%04X, %d bytes" % (dst, lo, len(image)))
 
 
 def cmd_romdir(rom, outdir):
@@ -115,8 +77,8 @@ def main():
         print(__doc__)
         sys.exit(1)
     cmd, args = sys.argv[1], sys.argv[2:]
-    {"strip": cmd_strip, "bs93": cmd_bs93, "romdir": cmd_romdir,
-     "encrypt": cmd_encrypt, "lnx": cmd_lnx}[cmd](*args)
+    {"romdir": cmd_romdir, "encrypt": cmd_encrypt,
+     "lnx": cmd_lnx}[cmd](*args)
 
 
 if __name__ == "__main__":

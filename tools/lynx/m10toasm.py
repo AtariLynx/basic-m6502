@@ -28,6 +28,9 @@ HandyAsm cannot read that, so this script performs a mechanical translation:
     monitor's cassette routines CQCOUT/CQCSIN with the address range in the
     monitor's A1L/A2L, which the Lynx driver provides (the absolute page zero
     addresses ^O74/^O76 are replaced by those names, tagged "LYNX: WAS").
+  * With ROMSW=1 page zero is only reserved: its instructions and data become
+    .DS, tagged "LYNX: WAS", so HandyAsm writes no page zero bytes and
+    HandyROM can take the .bin as it is.  INIT fills page zero at run time.
   * A "JSR PUSHF"/"JSR PUSHF1" gets an assembly time guard: a NOP when the
     JSR would sit at $xxFD (see LYNX_PAGE_GUARD).
 
@@ -106,6 +109,8 @@ LYNX_PATCHES_AFTER_LABEL = {
 OPCODES = set("""ADC AND ASL BCC BCS BEQ BIT BMI BNE BPL BRK BVC BVS CLC CLD CLI CLV
 CMP CPX CPY DEC DEX DEY EOR INC INX INY JMP JSR LDA LDX LDY LSR NOP ORA PHA PHP PLA
 PLP ROL ROR RTI RTS SBC SEC SED SEI STA STX STY TAX TAY TSX TXA TXS TYA""".split())
+
+BRANCHES = {"BCC", "BCS", "BEQ", "BMI", "BNE", "BPL", "BVC", "BVS"}
 
 BRANCH_ALWAYS = {"BCCA": "BCC", "BCSA": "BCS", "BEQA": "BEQ", "BNEA": "BNE",
                  "BMIA": "BMI", "BPLA": "BPL", "BVCA": "BVC", "BVSA": "BVS"}
@@ -417,6 +422,7 @@ class Translator:
         self.extras_emitted = False
         self.in_macro_def = 0
         self.zero_page = True      # before ORG ROMLOC
+        self.zero_page_labels = set()
         self.apple_io = 0          # >0: inside "IFN DISKO" (see LYNX_APPLE_IO)
         self.apple_section = False # in the LOAD AND SAVE SUBROUTINES section
 
@@ -872,7 +878,39 @@ class Translator:
 
     # ----- output helpers ---------------------------------------------------
 
+    def zero_page_size(self, op, operand):
+        """Number of bytes a page zero statement assembles to, or None if it
+        emits nothing."""
+        if op == ".BY":
+            return len(operand.split(","))
+        if op == "ADR":
+            return 2
+        if op not in OPCODES:
+            if op in ("", ".DS", ".EQ", ".SE", ".OR"):
+                return None
+            raise TranslateError("cannot reserve page zero space for %s %s" % (op, operand))
+        if op in ("JMP", "JSR"):
+            return 3
+        if op in BRANCHES or operand.startswith("#"):
+            return 2
+        if operand in ("", "A"):
+            return 1
+        m = re.match(r"^(\d+)$|^([A-Z][A-Z0-9]*)(?:\+\d+)?$", operand)
+        if m and m.group(1):
+            return 2 if int(operand) < 256 else 3
+        if m and m.group(2) in self.zero_page_labels:
+            return 2
+        raise TranslateError("cannot reserve page zero space for %s %s" % (op, operand))
+
     def emit_line(self, label, op, operand, comment):
+        if self.zero_page and self.overrides.get("ROMSW"):
+            if label:
+                self.zero_page_labels.add(label)
+            size = self.zero_page_size(op, operand)
+            if size is not None:
+                c = comment.lstrip(";").strip()
+                comment = ";%s(LYNX: WAS %s)" % (c + " " if c else "", (op + " " + operand).strip())
+                op, operand = ".DS", str(size)
         if self.extra_defs and not self.extras_emitted and op in ("", ".OR") and label is None:
             pass
         parts = []

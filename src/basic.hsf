@@ -10,4 +10,4 @@
 	BIN build:title.bin
 
 	FILE MAIN_FILE
-	BIN build:basic_lynx.bin
+	BIN build:basic.bin

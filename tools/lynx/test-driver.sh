@@ -24,10 +24,10 @@ for serial in 0 1; do
         for keyboard in 0 1; do
             for gamedrive in 0 1; do
                 flags=()
-                [ "$serial" -eq 0 ] || flags+=(+DSERIAL)
-                [ "$lcd" -eq 0 ] || flags+=(+DLCD)
-                [ "$keyboard" -eq 0 ] || flags+=(+DKEYBOARD)
-                [ "$gamedrive" -eq 0 ] || flags+=(+DGAMEDRIVE)
+                [ "$serial" -eq 0 ] || flags+=(+DSERIAL=1)
+                [ "$lcd" -eq 0 ] || flags+=(+DLCD=1)
+                [ "$keyboard" -eq 0 ] || flags+=(+DKEYBOARD=1)
+                [ "$gamedrive" -eq 0 ] || flags+=(+DGAMEDRIVE=1)
                 echo "serial=$serial lcd=$lcd keyboard=$keyboard gamedrive=$gamedrive"
                 if [ "$keyboard" -eq 1 ] && [ "$lcd" -eq 0 ]; then
                     if HANDY_CWD=src: tools/handy/run-handy.sh asm basic.src "${flags[@]}" >"$dir/invalid.log" 2>&1; then
@@ -50,4 +50,9 @@ for serial in 0 1; do
         done
     done
 done
+if HANDY_CWD=src: tools/handy/run-handy.sh asm basic.src +DSERIAL >"$dir/invalid.log" 2>&1; then
+    echo "bare +DSERIAL unexpectedly assembled" >&2
+    exit 1
+fi
+grep -q "driver symbols must be 0 or 1" "$dir/invalid.log"
 echo "Driver feature matrix passed."

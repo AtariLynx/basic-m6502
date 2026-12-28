@@ -132,7 +132,7 @@ ComLynx serial terminal (9600 baud, 8M1) and an LCD text console, and the
 original Epyx tools (run under `vamos`) build a cartridge image that boots
 through the Lynx boot ROM.
 
-- Build: `./build.sh` → `build/basic.lnx` (cartridge), `build/basic.o` (homebrew), `build/basic.rom`
+- Build: `./build.sh` → `build/basic.lnx` (cartridge), `build/basic.rom`
 - Sources: [`src/`](src), tools: [`tools/`](tools), dev container with `vamos` and `gearlynx` features
 - Documentation, decisions and insights: [`docs/`](docs/README.md)
 

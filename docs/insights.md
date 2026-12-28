@@ -39,9 +39,10 @@ Things learned while doing the port that are worth keeping.
   there, although BASIC receives upper case.
 - **`MEMORY SIZE?` with an empty answer probes RAM upward** by writing
   `$55`/`$AA` — fatal on memory mapped hardware. Answer it.
-- **`ROMSW=1` still emits page zero bytes** (`JMP INIT`, `CHRGET`, `RNDX`).
-  They are harmless duplicates on a ROM build; drop them before building a
-  cartridge file so the loadable image starts at the code.
+- **`ROMSW=1` still has page zero code and data** (`JMP INIT`, `CHRGET`,
+  `RNDX`), duplicates of what `INIT` writes. HandyROM would load the file at
+  `$0000` because of them, so the translator turns them into `.DS`, which
+  writes no bytes. The SDK's `BEGIN_ZPAGE` blocks also contain only `.DS`.
 - **`BUFPAG≠0` needs `STKEND=507`** so the stack does not collide with the
   `BUF-4..BUF-1` bytes `INIT` writes.
 - **LOAD/SAVE do not exist with `DISKO=0`** — the reserved words are not even
@@ -101,6 +102,10 @@ Things learned while doing the port that are worth keeping.
 - HandyAsm's `.bin` format: `01 lo hi` origin, `12 lo hi data…` block,
   `03 lo hi` run address, `00` end. Its `.sym` file is name‑terminated
   records with a 16 bit value.
+- HandyAsm 1.12 includes a raw binary file with `.PC <filename>`; `.PD`
+  merges a HandyAsm `.bin` file. The 1.3.2 manual describes the two the
+  other way around. `.PC` does not complain about a `.bin` file: its record
+  headers silently end up in the output.
 - HandyAsm macro arguments: `?0`…`?f`; `??` is a unique string; arguments
   containing commas must be quoted. Local labels are `.0`–`.FF` and are
   cleared by every global label.
@@ -109,6 +114,8 @@ Things learned while doing the port that are worth keeping.
   operands. Operands must not contain spaces (so `' '` is written as `32`).
 - `#IF cond` / `.ECHO` / referencing an undefined symbol is a convenient
   way to make the assembler fail on layout violations (there is no `.ERROR`).
+- `+DNAME` defines `NAME` as -1, not 1; use `+DNAME=1` for symbols that are
+  added or compared in `#IF`. An undefined symbol in `#IF` is an error.
 - HandyROM parses `cartdefs.i` itself and understands `.EQU` lines only.
 - vamos: volumes are `-V name:/path`, `--cwd volume:`; AmigaDOS paths in
   `.IN` directives work (`6502:include/harddefs.i`). Interrupt servers are

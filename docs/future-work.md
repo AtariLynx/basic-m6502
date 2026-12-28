@@ -48,12 +48,10 @@
 - **Lynx specific statements/functions** through `USR()`/`POKE` helpers:
   joystick reading (`PEEK(64688)` works already since `JOYSTICK` is memory
   mapped), sound, palette.
-- **Packed boot screen**: the boot screen (file 0) is a literal 4-bpp
-  sprite of 8424 bytes. A packed (run length encoded) sprite, as
-  `handypic` from the kit produces, would shrink it to a fraction of that
-  in ROM; the picture is mostly flat board green.
+- **Linked boot screen as default**: `--linked-title` saves 6 KB of ROM and
+  about 2.5 s of black screen. It is verified in Gearlynx, not on hardware.
 - **Boot screen from an image file**: `mktitle.py` draws the picture in
-  code. Accepting a 160×102 PNG (quantised to 16 colours) would make it
+  code. Reading back the IFF files it writes to `art/boot` would make it
   easier to change the artwork without editing Python.
 - **Shrink `ROMLOC`**: the driver ends at `$0B03`; `ROMLOC=$0C00` would
   give BASIC programs another 1 KB.
