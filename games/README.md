@@ -1,5 +1,95 @@
 # Games for Lynx BASIC
 
+| Game | Tape | |
+| --- | --- | --- |
+| [DEAD CENTER](#dead-center) | `deadcenter.tap` | zombies from all sides, you in the middle |
+| [METEOR RUN](#meteor-run) | `meteor.tap` | fly and shoot through a meteor storm |
+
+## Load a game into a Lynx
+
+Needs the BASIC cartridge (a build with the serial driver, which is the
+default) and a ComLynx serial cable, see [testing.md](../docs/testing.md).
+With BASIC at its `OK` prompt and no terminal program using the port:
+
+```bash
+pip install pyserial
+python3 tools/lynx/lynxtape.py -p /dev/ttyUSB0 load games/deadcenter.tap
+```
+
+The tool types `LOAD` for you, so do not type it on the Lynx. When the Lynx
+shows `LOADED`, type `RUN` (Option 1 shows the keyboard). Setting up the
+sprites takes about 8 seconds.
+
+In Gearlynx, started with `--mcp-http`:
+
+```bash
+python3 tools/lynx/glmcp.py load games/deadcenter.tap
+```
+
+Both games use driver variables at the addresses 176 to 194 (`build/basic.sym`):
+a build with other drivers or new variables may move them.
+
+## DEAD CENTER
+
+You are surrounded and cannot move. Zombies shamble in from every edge of the
+screen; one touch costs a life, and you have three.
+
+| Button | |
+| --- | --- |
+| D-pad | shoot in that direction, 8 ways; hold it to keep shooting |
+| A | start |
+| B | quit to BASIC (on the title screen) |
+| Option 1 | pause; the on-screen keyboard's BREAK key stops the program |
+
+Every wave is bigger and faster. Zombies score 10. From wave 3 some of them
+run (orange, 20 points), from wave 5 some wear armor (gray, two hits, 30
+points).
+
+### How it works
+
+The rules are BASIC: waves, aiming, scores, sounds and the title. The sprites
+are moved by a 733 byte engine in machine code,
+[deadcenter.src](deadcenter.src), that runs in the vertical blank interrupt.
+So the picture keeps 30 frames per second while BASIC goes round its main loop
+about 34 times per second.
+
+| Lynx | Used for |
+| --- | --- |
+| Suzy sprites | everything but the text |
+| Hardware scaling | logo, splatter, the lantern light, the last zombie |
+| Hardware collision detection | shots and bites, exact to the pixel |
+| Flipped sprites | the light is one quarter, drawn 4 times |
+| Double buffering | no flicker |
+| Palette | lantern color per wave, its flicker, the red flash |
+| Mikey audio, 4 channels | shots, splatter, groans, heartbeat, title tune |
+| Stereo, on a Lynx that has it | groans come from the zombie's side |
+
+BASIC and the engine share objects of 32 bytes, described at the top of
+`deadcenter.src`. BASIC starts one by copying a template:
+`POKE CT,template:POKE CS,object:U=USR(0)`. When a shot hits, the engine
+leaves the number of the zombie for BASIC to `PEEK`.
+
+### Change it
+
+Edit `deadcenter.bas` (the pictures are text, from line 3100) and make a new
+tape. The program needs `-c`, which leaves out comments and spaces: only about
+370 bytes are free while it runs.
+
+```bash
+python3 tools/lynx/mktap.py -c games/deadcenter.bas
+```
+
+After a change of the engine, assemble it and put it into the listing first:
+
+```bash
+HANDY_CWD=basic:games tools/handy/run-handy.sh asm deadcenter.src +Obuild:deadcenter.bin
+python3 tools/lynx/mldata.py games/deadcenter.bas build/deadcenter.bin
+```
+
+The program must not wait in one place for more than a second, for example in
+`INPUT`: the engine then takes it for stopped and gives the screen back to
+BASIC.
+
 ## METEOR RUN
 
 Fly through a meteor storm. Dodging a meteor scores 1, shooting one scores
@@ -11,27 +101,6 @@ Fly through a meteor storm. Dodging a meteor scores 1, shooting one scores
 | A | start, fire |
 | B | quit to BASIC (on the title screen) |
 | Option 1 | pause; the on-screen keyboard's BREAK key stops the program |
-
-### Load it into a Lynx
-
-Needs the BASIC cartridge (a build with the serial driver, which is the
-default) and a ComLynx serial cable, see [testing.md](../docs/testing.md).
-With BASIC at its `OK` prompt and no terminal program using the port:
-
-```bash
-pip install pyserial
-python3 tools/lynx/lynxtape.py -p /dev/ttyUSB0 load games/meteor.tap
-```
-
-The tool types `LOAD` for you, so do not type it on the Lynx. After about 10
-seconds the Lynx shows `LOADED`. Type `RUN` (Option 1 shows the keyboard).
-Drawing the sprites takes another 8 seconds.
-
-In Gearlynx, started with `--mcp-http`:
-
-```bash
-python3 tools/lynx/glmcp.py load games/meteor.tap
-```
 
 ### Change it
 
@@ -62,6 +131,4 @@ notes where everything was drawn so the next call can erase it.
 | `POKE 192,128` | text to the LCD only, not to the serial port |
 
 `POKE 63,0:POKE 64,214:CLEAR` keeps BASIC below `$D600`; the sprites and
-control blocks live from there to the display buffer. The addresses 176 to
-194 are driver variables (`build/basic.sym`): a build with other drivers or
-new variables may move them.
+control blocks live from there to the display buffer.

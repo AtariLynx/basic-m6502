@@ -1,0 +1,518 @@
+* == deadcenter.src =========================================================
+*
+* DEAD CENTER - the sprite engine under the BASIC game (games/deadcenter.bas)
+*
+* BASIC decides what happens; this code makes it move.  It hooks the vertical
+* blank interrupt, so the picture keeps its 30 frames per second whatever
+* BASIC is doing.  Every Div-th vertical blank it
+*   - shows the buffer it finished last time and draws in the other one,
+*   - moves, grows, ages and animates the 21 moving objects,
+*   - lets Suzy draw all sprites and finds out who touched whom,
+*   - lays the text console over the picture,
+*   - fades and bends the four sound channels.
+* When the program has stopped (BREAK, an error, END) it removes itself and
+* gives the display back to the console.  It notices by TXTPTR, BASIC's place
+* in the program text: at the prompt that stands still.  So the program must
+* not wait in one place for longer than a second.
+*
+* To rebuild, see games/README.md: the result is stored as DATA lines.
+*
+* Memory map
+*   $6B00  pictures            $6F00  this code and its parameters
+*   $7200  32 templates        $7600  48 objects (sprite control blocks)
+*   $7C00  collision buffer    $9C00, $BC00  display buffers
+*   $DC00  the console's display buffer, only read here
+*
+* An object is a 32 byte sprite control block with room for the engine:
+*   0 SPRCTL0, SPRCTL1, SPRCOLL   3 next   5 picture   7 x   9 y
+*   11 width   13 height (8.8)    15 pens
+*   17 x fraction, x speed (8.8)  20 y fraction, y speed (8.8)
+*   23 collision, set by Suzy     24 life in frames, 0 = forever
+*   25 growth per frame (8.8)     27 EOR for the picture address: animation
+* An object with SKIP_SPRITE set is free.
+*
+* ===========================================================================
+
+		.LIST	OFF
+		.IN	6502:include/harddefs.i
+		.LIST	ON
+
+VARTAB		.EQ	$35		; BASIC: start of the variables
+TXTPTR		.EQ	$82		; BASIC: place in the program text (in CHRGET)
+Frames		.EQ	$C1		; driver: vertical blanks
+KbdOn		.EQ	$C2		; driver: on-screen keyboard shown
+
+Dst		.EQ	$D4		; free page zero above the driver's
+Src		.EQ	$D6
+Obj		.EQ	$D8
+Pen		.EQ	$DA
+Len		.EQ	$DB
+Sign		.EQ	$DC
+Page		.EQ	$DD
+
+TEMPLATES	.EQ	$7200
+OBJECTS		.EQ	$7600
+MOVERS		.EQ	21		; objects 0-20 move
+FIRST		.EQ	21*32+OBJECTS	; object 21 is drawn first
+PLAYER		.EQ	11*32+OBJECTS
+SHOTS		.EQ	12*32+OBJECTS
+ZOMBIES		.EQ	10		; objects and collision numbers 1-10
+CONSOLE		.EQ	$DC00
+WAIT_STOPPED	.EQ	30		; pictures
+FLIP_BUFFER	.EQ	$20		; $9C00 <-> $BC00
+
+		.OR	$6F00
+
+* Parameters, POKEd and PEEKed by BASIC
+Pages		.BY	0		; 28416 console pages to lay over (2 = top row)
+Div		.BY	2		; 28417 vertical blanks per picture
+Count		.BY	2		; 28418
+Tick		.BY	0		; 28419 pictures drawn
+Hits		.BY	0,0,0,0		; 28420 zombie hit by each shot, 0 = none
+Bitten		.BY	0		; 28424 zombie touching the player
+Draw		.BY	$BC		; 28425 buffer being drawn, high byte
+Template	.BY	0		; 28426 for Spawn: from
+Object		.BY	0		; 28427            to
+Fade		.BY	0,0,0,0		; 28428 volume lost per frame, per channel
+Bend		.BY	0,0,0,0		; 28432 added to the timer per frame
+AnyHit		.BY	0		; 28436 a shot hit something
+Busy		.BY	0		; 28437 a picture is being made
+Place		.WO	0		; 28438 TXTPTR at the last picture
+Patience	.BY	0		; 28440 pictures until it counts as stopped
+
+		.OR	$6F20
+		JMP	Pack		; USR entry points: 28448
+		JMP	Spawn		; 28451
+		JMP	Install		; 28454
+		JMP	Remove		; 28457
+		JMP	Clear		; 28460
+
+
+Pack
+* ----------------------------------------------------------------------------
+* Convert a picture row, the string in BASIC's first variable, to a literal
+* 2 bits per pixel sprite line at Dst: "1" to "3" are pens, "." is clear.
+* Dst moves on to the next line, where a 0 ends the picture for now.
+		LDY	#2
+		LDA	(VARTAB),Y
+		STA	Len
+		INY
+		LDA	(VARTAB),Y
+		STA	Src
+		INY
+		LDA	(VARTAB),Y
+		STA	Src+1
+		LDA	Len		; offset to the next line: the pixels, this
+		LSR			; byte and a spare one (Suzy needs it)
+		LSR
+		INC	A
+		INC	A
+		STA	(Dst)
+		LDX	#1		; X = display byte, Y = character
+		LDY	#0
+.0		LDA	#1		; the marker bit falls out after 4 pixels
+		STA	Pen
+.1		LDA	(Src),Y
+		INY
+		CMP	#'.'
+		BNE	.2
+		LDA	#0
+.2		LSR			; bit 1 -> A bit 0, bit 0 -> carry
+		PHP
+		LSR
+		ROL	Pen
+		PLP
+		ROL	Pen
+		BCC	.1
+		PHY
+		TXA
+		TAY
+		LDA	Pen
+		STA	(Dst),Y
+		INX
+		LDA	#0
+		INY
+		STA	(Dst),Y		; spare byte
+		INY
+		STA	(Dst),Y		; end of the picture
+		PLY
+		CPY	Len
+		BCC	.0
+		LDA	(Dst)
+		CLC
+		ADC	Dst
+		STA	Dst
+		BCC	.3
+		INC	Dst+1
+.3		RTS
+
+
+Spawn
+* ----------------------------------------------------------------------------
+* Copy a template to an object, except its collision number and link.  It is
+* copied from the end, so SKIP_SPRITE goes when the rest is there.
+		PHP
+		SEI			; Obj and Src belong to the interrupt
+		LDA	Template
+		LDX	#>TEMPLATES
+		JSR	Block
+		LDA	Obj
+		STA	Src
+		LDA	Obj+1
+		STA	Src+1
+		LDA	Object
+		LDX	#>OBJECTS
+		JSR	Block
+		LDY	#31
+.0		LDA	(Src),Y
+		STA	(Obj),Y
+		DEY
+		CPY	#4
+		BNE	.0
+		LDY	#1
+		LDA	(Src)
+		STA	(Obj)
+		LDA	(Src),Y
+		STA	(Obj),Y
+		PLP
+		RTS
+
+Block
+* ----------------------------------------------------------------------------
+* Obj = page X + 32 * A.
+		STA	Obj
+		STX	Sign
+		LDA	#0
+		LDX	#5
+.0		ASL	Obj
+		ROL
+		DEX
+		BNE	.0
+		ADC	Sign
+		STA	Obj+1
+		RTS
+
+
+Install
+* ----------------------------------------------------------------------------
+		PHP
+		SEI
+		LDA	CPU_IRQ
+		STA	Chain+1
+		LDA	CPU_IRQ+1
+		STA	Chain+2
+		LDA	#<Irq
+		STA	CPU_IRQ
+		LDA	#>Irq
+		STA	CPU_IRQ+1
+		PLP
+		RTS
+
+
+Remove
+* ----------------------------------------------------------------------------
+		PHP
+		SEI
+		LDA	Chain+1
+		STA	CPU_IRQ
+		LDA	Chain+2
+		STA	CPU_IRQ+1
+		STZ	DISPADRL
+		LDA	#>CONSOLE
+		STA	DISPADRH
+		STZ	AUDIO0
+		STZ	AUDIO1
+		STZ	AUDIO2
+		STZ	AUDIO3
+		STZ	MPAN
+		PLP
+		RTS
+
+
+Clear
+* ----------------------------------------------------------------------------
+* Empty the console's display.
+		STZ	Page
+		LDA	#>CONSOLE
+		STA	Page+1
+		LDX	#$20
+		LDY	#0
+		TYA
+.0		STA	(Page),Y
+		INY
+		BNE	.0
+		INC	Page+1
+		DEX
+		BNE	.0
+		RTS
+
+
+Irq
+* ----------------------------------------------------------------------------
+* Suzy gets the bus only while the CPU sleeps, and it does not sleep with an
+* interrupt pending.  So the vertical blank is acknowledged here first (and
+* counted in Frames, as the driver does) and the picture is made with
+* interrupts enabled.  Everything else goes to the driver's own handler.
+		PHA
+		LDA	INTSET
+		AND	#VERTICAL_INT
+		BEQ	.9
+		LDA	Busy
+		BNE	.9
+		DEC	Count
+		BNE	.9
+		LDA	Div
+		STA	Count
+		INC	Busy
+		LDA	#VERTICAL_INT
+		STA	INTRST
+		INC	Frames
+		PHX
+		PHY
+		CLI
+		JSR	Picture
+		SEI
+		PLY
+		PLX
+		STZ	Busy
+.9		PLA
+Chain		JMP	$FFFF
+
+
+Picture
+* ----------------------------------------------------------------------------
+		LDA	TXTPTR		; still running?
+		LDX	TXTPTR+1
+		CMP	Place
+		BNE	.20
+		CPX	Place+1
+		BNE	.20
+		DEC	Patience
+		BNE	.21
+		JMP	Remove
+.20		STA	Place
+		STX	Place+1
+		LDA	#WAIT_STOPPED
+		STA	Patience
+.21
+		STZ	DISPADRL	; show the last picture, draw the next
+		LDA	Draw
+		STA	DISPADRH
+		EOR	#FLIP_BUFFER
+		STA	Draw
+		STA	VIDBASH
+		LDA	KbdOn		; the keyboard is up: nothing moves
+		BNE	.0
+		INC	Tick
+		JSR	Move
+.0
+		;------	Suzy draws the list
+		LDA	#<FIRST
+		STA	SCBNEXTL
+		LDA	#>FIRST
+		STA	SCBNEXTH
+		LDA	#SPRITE_GO
+		STA	SPRGO
+		STZ	SDONEACK
+.1		STZ	CPUSLEEP
+		LDA	SPRSYS
+		LSR
+		BCS	.1
+		STZ	SDONEACK
+
+		;------	A shot that touched a zombie is gone; tell BASIC
+		LDX	#96
+		LDY	#3
+.2		LDA	SHOTS+1,X
+		BIT	#SKIP_SPRITE
+		BNE	.3
+		LDA	SHOTS+23,X
+		BEQ	.3
+		CMP	#ZOMBIES+1
+		BCS	.3
+		STA	Hits,Y
+		STA	AnyHit
+		LDA	SHOTS+1,X
+		ORA	#SKIP_SPRITE
+		STA	SHOTS+1,X
+.3		TXA
+		SEC
+		SBC	#32
+		TAX
+		DEY
+		BPL	.2
+
+		LDA	PLAYER+1
+		BIT	#SKIP_SPRITE
+		BNE	.4
+		LDA	PLAYER+23
+		BEQ	.4
+		CMP	#ZOMBIES+1
+		BCS	.4
+		STA	Bitten
+.4
+		;------	Text over the picture: every byte with something in it
+		LDX	Pages
+		LDA	KbdOn
+		BEQ	.5
+		LDX	#$20		; all of it, the keyboard is at the bottom
+.5		TXA
+		BEQ	.8
+		STZ	Src
+		STZ	Dst
+		LDA	#>CONSOLE
+		STA	Src+1
+		LDA	Draw		; (Pack used Dst before Install)
+		STA	Dst+1
+		LDY	#0
+.6		LDA	(Src),Y
+		BEQ	.7
+		STA	(Dst),Y
+.7		INY
+		BNE	.6
+		INC	Src+1
+		INC	Dst+1
+		DEX
+		BNE	.6
+.8
+		;------	Sound: fade the volumes, bend the pitches
+		LDX	#3
+		LDY	#24
+.10		LDA	AUDIO0+AUD_VOLCNTRL,Y
+		SEC
+		SBC	Fade,X
+		BCS	.11
+		LDA	#0
+.11		STA	AUDIO0+AUD_VOLCNTRL,Y
+		LDA	Bend,X
+		BEQ	.12
+		CLC
+		ADC	AUDIO0+AUD_BACKUP,Y
+		STA	AUDIO0+AUD_BACKUP,Y
+.12		TYA
+		SEC
+		SBC	#8
+		TAY
+		DEX
+		BPL	.10
+		RTS
+
+
+Move
+* ----------------------------------------------------------------------------
+* One step for every moving object in use.
+		LDA	#<OBJECTS
+		STA	Obj
+		LDA	#>OBJECTS
+		STA	Obj+1
+		LDX	#MOVERS
+.0		LDY	#1
+		LDA	(Obj),Y
+		BIT	#SKIP_SPRITE
+		BNE	.8
+
+		LDY	#17		; x
+		LDA	(Obj),Y
+		INY
+		CLC
+		ADC	(Obj),Y
+		DEY
+		STA	(Obj),Y
+		LDY	#19
+		LDA	(Obj),Y
+		LDY	#7
+		JSR	AddPos
+		LDY	#20		; y
+		LDA	(Obj),Y
+		INY
+		CLC
+		ADC	(Obj),Y
+		DEY
+		STA	(Obj),Y
+		LDY	#22
+		LDA	(Obj),Y
+		LDY	#9
+		JSR	AddPos
+
+		LDY	#25		; size
+		LDA	(Obj),Y
+		INY
+		ORA	(Obj),Y
+		BEQ	.1
+		LDY	#11
+		JSR	Grow
+		LDY	#13
+		JSR	Grow
+.1
+		LDY	#24		; life
+		LDA	(Obj),Y
+		BEQ	.2
+		DEC	A
+		STA	(Obj),Y
+		BNE	.2
+		LDY	#1
+		LDA	(Obj),Y
+		ORA	#SKIP_SPRITE
+		STA	(Obj),Y
+.2
+		LDA	Tick		; animation, every 8th picture
+		AND	#7
+		BNE	.8
+		LDY	#27
+		LDA	(Obj),Y
+		LDY	#5
+		EOR	(Obj),Y
+		STA	(Obj),Y
+
+.8		LDA	Obj
+		CLC
+		ADC	#32
+		STA	Obj
+		BCC	.9
+		INC	Obj+1
+.9		DEX
+		BNE	.0
+		RTS
+
+
+AddPos
+* ----------------------------------------------------------------------------
+* Add the signed byte A and the carry to the 16 bit value at Obj+Y.
+		STZ	Sign
+		BIT	#$80
+		BEQ	.0
+		DEC	Sign
+.0		ADC	(Obj),Y
+		STA	(Obj),Y
+		INY
+		LDA	Sign
+		ADC	(Obj),Y
+		STA	(Obj),Y
+		RTS
+
+
+Grow
+* ----------------------------------------------------------------------------
+* Add the growth to the 16 bit value at Obj+Y.
+		PHY
+		LDY	#25
+		LDA	(Obj),Y
+		PLY
+		CLC
+		ADC	(Obj),Y
+		STA	(Obj),Y
+		INY
+		PHY
+		LDY	#26
+		LDA	(Obj),Y
+		PLY
+		ADC	(Obj),Y
+		STA	(Obj),Y
+		RTS
+
+	#IF *>TEMPLATES
+		.ECHO	"ERROR: the engine runs into the templates"
+		.BY	ERROR_ENGINE_TOO_LARGE
+	#ENDIF
+
+		.END

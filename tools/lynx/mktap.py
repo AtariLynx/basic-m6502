@@ -2,7 +2,7 @@
 """
 mktap.py - turn a BASIC listing into a tape for LOAD.
 
-    mktap.py GAME.bas [GAME.tap]
+    mktap.py [-c] GAME.bas [GAME.tap]
 
 Tokenises the listing as BASIC's CRUNCH does and writes the two records that
 SAVE would have sent (see lynxtape.py for the format).  Load the result with
@@ -10,6 +10,9 @@ lynxtape.py (Lynx) or glmcp.py (Gearlynx).
 
 The token table is read from src/m6502.src, so the tape matches the cartridge
 built from the same source.  Blank lines in the listing are skipped.
+
+-c makes a compact tape: without the REM lines and the spaces that BASIC does
+not need.  It takes less memory and loads faster, but LIST is harder to read.
 """
 import os
 import re
@@ -51,7 +54,7 @@ def read_tokens(path=SOURCE):
         line = next(lines)
 
 
-def crunch(text, words):
+def crunch(text, words, compact=False):
     """Tokenise one line, without its number, as CRUNCH does."""
     out, i = bytearray(), 0
     data = False                            # in DATA: copied up to the ":"
@@ -62,6 +65,9 @@ def crunch(text, words):
             end = len(text) if end < 0 else end + 1
             out += text[i:end].encode("ascii")
             i = end
+            continue
+        if c == " " and compact:
+            i += 1
             continue
         if c == ":":
             data = False
@@ -88,9 +94,10 @@ def crunch(text, words):
     return bytes(out)
 
 
-def program(listing, words):
+def program(listing, words, compact=False):
     """The program text TXTTAB..VARTAB-1 for a listing."""
     out, last = bytearray(), -1
+    dropped = set()
     for n, line in enumerate(listing.splitlines(), 1):
         line = line.strip()
         if not line:
@@ -105,10 +112,16 @@ def program(listing, words):
             raise SystemExit("line %d: too long to edit on the Lynx (%d characters)" % (n, len(line)))
         if not line.isascii():
             raise SystemExit("line %d: not ASCII" % n)
-        body = crunch(m.group(2), words)
+        if compact and m.group(2).startswith("REM"):
+            dropped.add(number)
+            continue
+        body = crunch(m.group(2), words, compact)
         link = TXTTAB + len(out) + 4 + len(body) + 1
         out += link.to_bytes(2, "little") + number.to_bytes(2, "little") + body + b"\0"
         last = number
+    for target in re.findall(r"(?:GOTO|GOSUB|THEN) *(\d+)", listing):
+        if int(target) in dropped:
+            raise SystemExit("line %s is a REM line and a jump target: not possible with -c" % target)
     return bytes(out) + b"\0\0"
 
 
@@ -122,11 +135,14 @@ def make_tape(prog):
 
 
 def main():
-    if len(sys.argv) not in (2, 3):
+    args = sys.argv[1:]
+    compact = args[:1] == ["-c"]
+    args = args[compact:]
+    if len(args) not in (1, 2):
         raise SystemExit(__doc__)
-    src = sys.argv[1]
-    dst = sys.argv[2] if len(sys.argv) > 2 else os.path.splitext(src)[0] + ".tap"
-    tape = make_tape(program(open(src, encoding="utf-8").read(), read_tokens()))
+    src = args[0]
+    dst = args[1] if len(args) > 1 else os.path.splitext(src)[0] + ".tap"
+    tape = make_tape(program(open(src, encoding="utf-8").read(), read_tokens(), compact))
     with open(dst, "wb") as f:
         f.write(tape)
     print("wrote %s: %s" % (dst, tape_info(tape)))

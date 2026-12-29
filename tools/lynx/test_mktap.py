@@ -22,6 +22,14 @@ class MkTapTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(mktap.crunch(text, WORDS), expected)
 
+    def test_compact(self):
+        self.assertEqual(mktap.crunch('IF A = 1 THEN PRINT "A B" : REM X', WORDS, True),
+                         b'\x8aA\xac1\xa1\x97"A B":\x8e X')
+        listing = "10 REM TITLE\n20 GOTO 20"
+        self.assertEqual(mktap.program(listing, WORDS, True)[2:], b"\x14\0\x8820\0\0\0")
+        with self.assertRaises(SystemExit):
+            mktap.program(listing + "\n30 GOTO 10", WORDS, True)
+
     def test_rejects_unordered_lines(self):
         with self.assertRaises(SystemExit):
             mktap.program("20 END\n10 END", WORDS)
@@ -31,8 +39,9 @@ class MkTapTests(unittest.TestCase):
             with self.subTest(game=bas.name):
                 tape = bas.with_suffix(".tap").read_bytes()
                 self.assertEqual(find_tape(tape), (0, len(tape)))
-                self.assertEqual(tape, mktap.make_tape(mktap.program(bas.read_text(), WORDS)),
-                                 "run tools/lynx/mktap.py " + bas.name)
+                self.assertIn(tape, [mktap.make_tape(mktap.program(bas.read_text(), WORDS, compact))
+                                     for compact in (False, True)],
+                              "run tools/lynx/mktap.py " + bas.name)
 
 
 if __name__ == "__main__":
