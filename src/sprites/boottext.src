@@ -39,8 +39,8 @@ boottext
 	.BYTE	$00 ; Control 2
 	.WORD	$0000	; Next Sprite
 	.WORD	boottextdata	; ImageData
-	.WORD	20	; HPos
-	.WORD	83	; VPos
+	.WORD	22	; HPos
+	.WORD	84	; VPos
 	.WORD	$0100	; HSize
 	.WORD	$0100	; VSize
 	.WORD	$0000	; Stretch

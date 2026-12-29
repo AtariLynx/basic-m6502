@@ -48,11 +48,6 @@
 - **Lynx specific statements/functions** through `USR()`/`POKE` helpers:
   joystick reading (`PEEK(64688)` works already since `JOYSTICK` is memory
   mapped), sound, palette.
-- **Linked boot screen as default**: `--linked-title` saves 6 KB of ROM and
-  about 2.5 s of black screen. It is verified in Gearlynx, not on hardware.
-- **Boot screen from an image file**: `mktitle.py` draws the picture in
-  code. Reading back the IFF files it writes to `art/boot` would make it
-  easier to change the artwork without editing Python.
 - **Shrink `ROMLOC`**: the driver ends at `$0B03`; `ROMLOC=$0C00` would
   give BASIC programs another 1 KB.
 - **Automated regression**: a `pytest` that assembles, runs the py65

@@ -9,8 +9,8 @@ directory after the 410 byte boot block:
 | --- | --- |
 | `$0000`–`$0199` | Boot block: 154 + 256 bytes, two RSA encrypted frames (zeros in `basic.rom`) |
 | `$019A`–`$01A9` | Directory: 2 entries × 8 bytes (`page, offset(2), flag, dest(2), size(2)`) |
-| `$01AA`– | File 0: boot screen, 8424 bytes (linked version: 2400), loaded to `$2400` |
-| page `$11`– | File 1 (linked boot screen: page `$05`): driver + BASIC, about 11.4 KB, loaded to `$0400`, which is also the entry point |
+| `$01AA`– | File 0: boot screen, 1755 bytes, loaded to `$2400` |
+| page `$04`– | File 1: driver + BASIC, about 11.4 KB, loaded to `$0400`, which is also the entry point |
 
 The directory layout is the one from the SDK's `cartdefs.i`; `ROM_HEADER_SIZE`
 is 410 like the encryption kit's `cartdefs.i`. HandyROM reads
@@ -27,33 +27,42 @@ boot screen is rendered at `$0400`–`$23FF` while the loader runs).
 ## The boot screen
 
 The picture is a 65C02 chip on a circuit board with the title below it.
-`tools/lynx/mktitle.py` draws it in three layers and generates the data for
-two versions, which look exactly the same:
+`src/title.src` builds it from two files written by [HandyCraft](handycraft.md):
+the palette `src/sprites/bootpal.src` (`P`) and `src/sprites/boottitle.src` (`G`) with
+three linked sprites:
 
-| | `src/title.src` (default) | `src/titlelinked.src` |
+| Sprite | Content | Position |
 | --- | --- | --- |
-| Build | `./build.sh` | `./build.sh --linked-title` |
-| Sprites | one | three linked SCBs: board, chip, text |
-| Data | `titleimg.bin`: literal, 4 bits per pixel | `titleback.bin`, `titlechip.bin`, `titletext.bin`: packed, 2, 3 and 2 bits per pixel |
-| Size of file 0 | 8424 bytes | 2400 bytes |
-| Visible in Gearlynx after | 4.3 s | 1.8 s |
+| `bootback` | the board, 2 bits per pixel | 0, 0 |
+| `bootchip` | the chip, 3 bits per pixel | 40, 18 |
+| `boottext` | the two title lines, 2 bits per pixel | 22, 84 |
 
-Both include the palette from `titlepal.src`. In the linked version the board
-is a background sprite, which also draws pen 0; the other two are trimmed to
-their bounding boxes and pen 0 is transparent. Positions, depths and pens are
-in the generated `titleparts.i`. To move or change one part, change its
-`draw_…` function in `mktitle.py`. For the Amiga build set `TITLE` in
-`Makefile.amiga`.
+The SCBs link to each other in this order, which is also the drawing order: set
+`Next Sprite` in HandyCraft (`bootchip`, `boottext`, empty). To change the
+screen, write the files again and run `build.sh`.
+
+`boottitle.src` cannot be file 0 by itself. It has no palette and no origin, and
+the boot block starts Suzy at the byte after the palette, where HandyCraft's
+output has image data. `title.src` therefore puts a hand-written sprite there,
+`ClearSprite`, which clears the screen and links to `bootback`. It is one byte of
+literal image data stretched to 160×102 (`HSIZE` `$A000`, `VSIZE` `$6600`), 19
+bytes in all. Blue Lightning, California Games and Batman Returns start their boot
+screens the same way.
+
+The sprites do not cover the whole screen: they are trimmed, and their pen 0 is
+transparent. The rest shows the colour of `ClearSprite`: `CLEAR_PEN` in
+`title.src`, pen 10, which is black in `bootpal.src`. Pen 0 is the dark green
+board colour of the artwork. Pens 10–15 are not used by the picture; if a new
+palette gives pen 10 a colour, change `CLEAR_PEN`. The picture does not depend on
+what was in the display memory before.
 
 A line of sprite data must not end on the last bit of its last byte, or Suzy
-loses the pixel. The literal picture therefore has a zero byte after each line
-(its two pixels fall right of the screen); the packer adds one only where it
-is needed.
+loses the pixel. The present HandyCraft files were checked for this.
 
 ### Artwork for Deluxe Paint
 
-`build.sh` also writes the picture as IFF ILBM files (16 colours, low
-resolution, colour number = Lynx pen) to `art/boot`:
+`art/boot` has the picture as IFF ILBM files (16 colours, low resolution,
+colour number = Lynx pen), the input for HandyCraft:
 
 | File | Content | Size |
 | --- | --- | --- |
@@ -65,10 +74,12 @@ resolution, colour number = Lynx pen) to `art/boot`:
 In Deluxe Paint III choose a 320×200, 16 colour screen. Load the first two
 with *Picture → Load*, the chip and the text with *Brush → Load*, then
 *Use Brush Palette*. (The files were checked with netpbm and HandyCraft, not
-yet in Deluxe Paint itself.) The files are output only: changes made in Deluxe Paint
-do not find their way back to the cartridge, and the next build overwrites
-them, so save under another name. [HandyCraft](handycraft.md) can turn an
-edited brush into sprite source.
+yet in Deluxe Paint itself.) [HandyCraft](handycraft.md) turns an edited brush
+into sprite source.
+
+The files were drawn by `tools/lynx/mktitle.py`, which the build no longer
+runs. `python3 tools/lynx/mktitle.py build --iff art/boot` writes them again and
+overwrites any changes.
 
 ## The Epyx boot block (`src/boot/boot.src`)
 

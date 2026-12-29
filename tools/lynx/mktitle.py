@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """
-mktitle.py - generate the boot screen of the BASIC cartridge (file 0).
+mktitle.py - draw the original boot screen of the BASIC cartridge.
+
+Not used by the build any more: src/title.src takes its sprites from
+src/sprites/boottitle.src, written by HandyCraft.  The title*.src names below are the two
+earlier versions of the boot screen.
 
 Draws the 160x102 picture in three layers, using the console's own 3x5 font:
 the circuit board (back), a 65C02 chip with its pins (chip) and the title

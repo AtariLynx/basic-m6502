@@ -341,5 +341,5 @@ RightAmiga-X clears a text field in a requester.
 ## Without HandyCraft
 
 `tools/lynx/mktitle.py` contains a packer for Suzy's sprite format
-(`write_packed`) and an IFF writer (`write_iff`). It makes the
-[boot screen](cartridge.md#the-boot-screen) and needs no Amiga.
+(`write_packed`) and an IFF writer (`write_iff`). It drew the
+[original boot screen](cartridge.md#artwork-for-deluxe-paint) and needs no Amiga.

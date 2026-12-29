@@ -47,8 +47,7 @@ Work:basic/make -f Work:basic/Makefile.amiga
 The makefile names build output with the `build:` assign and sources relative
 to `src:`, so `src:` must be the current directory. The translated
 `build/m6502-full.src` and `build/m6502-nodisk.src`, and generated
-`src/font4x6.src`, `src/titlepal.src`, `src/titleparts.i` and `src/title*.bin`,
-must already exist. The default configuration enables SERIAL, LCD, KEYBOARD and GAMEDRIVE.
+`src/font4x6.src`, must already exist. The default configuration enables SERIAL, LCD, KEYBOARD and GAMEDRIVE.
 The `assemble` target builds only `basic.bin` and `title.bin`.
 
 The default target assembles `basic.bin` and `title.bin` and then invokes
@@ -95,7 +94,7 @@ or use the dev container feature `.devcontainer/features/vamos`.
 | --- | --- |
 | `m10toasm.py` | MACRO-10 → HandyAsm translator ([translation.md](translation.md)) |
 | `mkfont.py` | Generates `src/font4x6.src` from ASCII art glyph definitions |
-| `mktitle.py` | Generates the boot screen: palette, sprite data for both versions and IFF files ([cartridge.md](cartridge.md#the-boot-screen)). `test_mktitle.py` checks that both versions show the same picture |
+| `mktitle.py` | Drew the original boot screen and its IFF files in `art/boot`; not used by the build ([cartridge.md](cartridge.md#artwork-for-deluxe-paint)). `test_mktitle.py` checks its sprite packer |
 | `epyxbin.py` | Reader/writer for HandyAsm's `.bin` object format |
 | `mklynx.py` | `romdir` (buildchk), `encrypt` (premod/RSA/postmod/buildrom), `lnx` header |
 | `lynxcrypt.py` | The Epyx cartridge security algorithms (hash, difference coding, RSA with the private key); `python3 lynxcrypt.py <handy-encryption/example/complete>` runs a self test against the original tool outputs |
@@ -103,6 +102,7 @@ or use the dev container feature `.devcontainer/features/vamos`.
 | `glmcp.py` | Gearlynx MCP (HTTP) client used for headless testing |
 | `simbasic.py` + `sim/sim.src` | py65 harness running the translated BASIC with host stdio ([testing.md](testing.md)) |
 | `patch-asm.py` | HandyAsm patch described above |
+| `mkadf.sh` | Makes `build/basic.adf`, an Amiga floppy image with the `art` and `src` folders (needs `xdftool` from amitools) |
 
 ## HandyAsm `.bin` object format
 
@@ -134,7 +134,7 @@ text file automatically when it is named like the ROM (`basic.sym` next to
    `build/m6502-nodisk.src` (the latter with `--define DISKO=0`)
 2. `mkfont.py src/font4x6.src`
 3. HandyAsm `basic.src` → `build/basic.bin`, `.lst`, `.hsym` (+ `sym2txt.py` → `.sym`)
-4. HandyAsm `title.src` (`--linked-title`: `titlelinked.src`) → `build/title.bin`
+4. HandyAsm `title.src` (with `sprites/boottitle.src` and `sprites/bootpal.src`) → `build/title.bin`
 5. HandyROM `src/basic.hsf` → `build/basic.rom`
 6. `mklynx.py romdir` → `build/boot/{romsize.i,romdir.i,checkstring.src}`; HandyAsm `boot.src` → `boot.bin`, `boot2.bin`
 7. `mklynx.py encrypt` → `build/basic_enc.rom`; `mklynx.py lnx` → `build/basic.lnx`

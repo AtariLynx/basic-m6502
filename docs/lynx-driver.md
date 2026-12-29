@@ -30,8 +30,7 @@ desired options, for example:
 ```
 
 The options are `--serial`, `--lcd`, `--keyboard`, and `--gamedrive`.
-`--minimal` selects none. (`--linked-title` selects a
-[boot screen](cartridge.md#the-boot-screen), not a driver.) The keyboard requires LCD; the assembler rejects
+`--minimal` selects none. The keyboard requires LCD; the assembler rejects
 keyboard without LCD. When assembling directly, set `SERIAL`, `LCD`,
 `KEYBOARD`, and/or `GAMEDRIVE` to 1 using HandyAsm's `+D` option, for example
 `+DSERIAL=1`. Omitted symbols default to 0, which disables the feature. A

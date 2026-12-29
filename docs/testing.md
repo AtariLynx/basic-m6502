@@ -9,11 +9,11 @@ emulator and hardware tests below are still needed for runtime behavior.
 
 ## Boot screen
 
-`python3 -m unittest discover -s tools/lynx` includes a check that the linked
-boot screen sprites decode to the same picture as the single sprite. Both
-versions were also booted in Gearlynx 1.2.40 through the real boot ROM: the
-frame buffer (`$0400`) and the LCD colours match the generated picture in every
-pixel, and BASIC starts afterwards. Not yet tried on hardware.
+The boot screen was booted in Gearlynx 1.2.40 through the real boot ROM, with the
+display memory filled with `$F7` at power-on (the boot ROM clears it): every
+pixel of the frame buffer (`$0400`) matches the sprites in `src/sprites/boottitle.src`,
+on the black (pen 10) of `ClearSprite` in `src/title.src`,
+and BASIC starts afterwards. Not yet tried on hardware.
 
 ## 1. The translated BASIC alone (py65)
 

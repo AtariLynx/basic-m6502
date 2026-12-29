@@ -4,9 +4,7 @@
 DRIVERVARS = drivers/lcd.var drivers/serial.var drivers/keyboard.var drivers/gamedrive.var
 DRIVERS = drivers/lcd.src drivers/serial.src drivers/gamedrive.src keyboard.src
 GENERATED = build:m6502-full.src build:m6502-nodisk.src font4x6.src
-# Boot screen: title.src (one picture) or titlelinked.src (three sprites)
-TITLE = title.src
-TITLEDATA = titlepal.src titleimg.bin titleparts.i titleback.bin titlechip.bin titletext.bin
+TITLESPRITES = sprites/boottitle.src sprites/bootpal.src
 FLAGS = +DSERIAL=1 +DLCD=1 +DKEYBOARD=1 +DGAMEDRIVE=1
 
 rom: build:basic.rom
@@ -19,5 +17,5 @@ build:basic.rom: build:basic.bin build:title.bin basic.hsf cartdefs.i
 build:basic.bin: basic.src include/harddefs.i $(DRIVERVARS) $(DRIVERS) $(GENERATED)
 	handy:asm basic.src $(FLAGS) +Obuild:basic.bin +Lbuild:basic.lst +Sbuild:basic.hsym
 
-build:title.bin: $(TITLE) include/harddefs.i $(TITLEDATA)
-	handy:asm $(TITLE) +Obuild:title.bin
+build:title.bin: title.src include/harddefs.i $(TITLESPRITES)
+	handy:asm title.src +Obuild:title.bin

@@ -11,8 +11,7 @@
 #   basic.lnx        basic_enc.rom with a 64 byte .lnx header for emulators
 #
 # Options: --serial --lcd --keyboard --gamedrive select driver features (default:
-# all four), --minimal selects none; --linked-title builds the boot screen from
-# titlelinked.src (three packed sprites) instead of title.src (one picture).
+# all four), --minimal selects none.
 #
 # Requirements: python3, vamos (pip install amitools machine68k greenlet).
 set -euo pipefail
@@ -23,7 +22,6 @@ RUN="$ROOT/tools/handy/run-handy.sh"
 
 features=()
 default_features=1
-title=title.src
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --serial) features+=(SERIAL); default_features=0 ;;
@@ -31,7 +29,6 @@ while [ "$#" -gt 0 ]; do
         --keyboard) features+=(KEYBOARD); default_features=0 ;;
         --gamedrive) features+=(GAMEDRIVE); default_features=0 ;;
         --minimal) default_features=0 ;;
-        --linked-title) title=titlelinked.src ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -52,15 +49,12 @@ python3 tools/lynx/m10toasm.py m6502.asm build/m6502-nodisk.src --define DISKO=0
 echo "== generate font"
 python3 tools/lynx/mkfont.py src/font4x6.src
 
-echo "== generate boot screen"
-python3 tools/lynx/mktitle.py src --iff art/boot
-
 echo "== assemble basic.src"
 HANDY_CWD=src: "$RUN" asm basic.src "${asm_flags[@]}" +Obuild:basic.bin +Lbuild:basic.lst +Sbuild:basic.hsym
 python3 tools/lynx/sym2txt.py build/basic.hsym build/basic.sym
 
-echo "== assemble $title"
-HANDY_CWD=src: "$RUN" asm "$title" +Obuild:title.bin
+echo "== assemble title.src"
+HANDY_CWD=src: "$RUN" asm title.src +Obuild:title.bin
 
 echo "== HandyROM image"
 "$RUN" handyrom src:basic.hsf
