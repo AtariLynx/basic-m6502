@@ -209,6 +209,33 @@ Commodore 64. Output is limited by the serial line (≈ 870 characters/s).
   wire is half duplex), and checks both checksums. Not yet tried on
   hardware.
 
+### The serial port from the dev container (Windows host)
+
+A container cannot open `COM7`. Either run the tool on Windows, where the
+port is (Python and pyserial are all it needs):
+
+```powershell
+py -m pip install pyserial
+py tools\lynx\lynxtape.py -p COM7 load games\meteor.tap
+```
+
+or hand the USB adapter to the WSL 2 kernel, which Docker Desktop's
+containers share, with [usbipd-win](https://github.com/dorssel/usbipd-win):
+
+```powershell
+usbipd list                          # find the BUSID of the COM port
+usbipd bind --busid <BUSID>          # once, in an administrator shell
+usbipd attach --wsl --busid <BUSID>  # after every plug-in or restart
+usbipd detach --busid <BUSID>        # give the COM port back to Windows
+```
+
+While attached, the COM port does not exist on Windows. In the container it
+is `/dev/ttyUSB0` (or `/dev/ttyACM0`). `devcontainer.json` allows these
+devices and creates `ttyUSB0`-`3` and `ttyACM0`-`3` at start, so the names
+exist even with nothing attached: opening one then fails with "No such
+device". The WSL kernel has drivers for FTDI, CP210x, CH340/CH341 and CDC
+ACM adapters, but not for the Prolific PL2303; use the Windows way for that.
+
 The LCD shows the same text as the terminal; if the terminal shows nothing
 but the LCD does, check the cable and baud rate. If nothing shows at all,
 the boot block check failed (title screen stays) or the cartridge is not

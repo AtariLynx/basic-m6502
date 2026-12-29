@@ -64,8 +64,8 @@ Things learned while doing the port that are worth keeping.
   bytes (forward reference, absolute) in `basic.src`. Four bytes of
   difference moved `JSR PUSHF1` onto `$xxFD`.
 - **The Apple LOAD prints `LOADED` without CR LF** and goes to `MAIN`, not
-  `READY`, so no `OK` follows; the Gearlynx debug mirror (flushed on LF)
-  shows `LOADED` only together with the next line.
+  `READY`, so no `OK` follows. The driver's `CQCSIN` ends the LOAD itself to
+  add the CR LF.
 - The dispatch table trick `XWD ^O1000,^O251` emits an `LDA #` opcode so the
   following `TYA` becomes its operand; `SKIP1`/`SKIP2` emit `BIT` opcodes
   for the same purpose. A byte-level translation must keep these.

@@ -12,6 +12,14 @@
 			"version": "1.2.40"
 		}
 	},
+	// USB serial adapters (188: ttyUSB*, 166: ttyACM*) attached to the WSL kernel
+	// with usbipd, see docs/testing.md.  The nodes are made here because Docker
+	// does not add devices that appear after the container was created.
+	"runArgs": [
+		"--device-cgroup-rule=c 188:* rmw",
+		"--device-cgroup-rule=c 166:* rmw"
+	],
+	"postStartCommand": "for n in 0 1 2 3; do [ -e /dev/ttyUSB$n ] || sudo mknod -m 666 /dev/ttyUSB$n c 188 $n; [ -e /dev/ttyACM$n ] || sudo mknod -m 666 /dev/ttyACM$n c 166 $n; done",
 	// py65 is used by tools/lynx/simbasic.py to validate the translated BASIC,
 	// pyserial by tools/lynx/lynxtape.py (LOAD/SAVE over a real serial port)
 	"postCreateCommand": "python3 -m pip install --break-system-packages --user py65 pyserial",

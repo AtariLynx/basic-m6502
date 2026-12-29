@@ -198,6 +198,10 @@ driver provides `CQCOUT`/`CQCSIN` with the Apple monitor's interface
 (address range in `A1L`/`A2L`, inclusive), so to BASIC LOAD and SAVE look
 like a Lynx system capability, as cassette I/O was on the Apple.
 
+*Revised (User):* `LOADED` is followed by CR LF. `CQCSIN` prints it and jumps
+to `FINI` after the program record instead of returning to the Apple code,
+which leaves the cursor behind the word; the BASIC source is not changed.
+
 To get this from the unmodified source the translator evaluates `REALIO`
 as 4 inside `IFN DISKO` and in the LOAD AND SAVE SUBROUTINES section, and
 maps the monitor's page zero `$3C`/`$3E` to the driver's `A1L`/`A2L` (in

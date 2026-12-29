@@ -15,6 +15,7 @@ port; a small text console on the LCD mirrors the dialogue.
 | [cartridge.md](cartridge.md) | ROM layout, Epyx boot block and its encryption, `.lnx` / `.rom` outputs |
 | [handycraft.md](handycraft.md) | Using HandyCraft, the Epyx sprite tool for the Amiga: running it, commands, source output, display emulation |
 | [testing.md](testing.md) | Testing with the py65 simulator, Gearlynx headless over MCP, and on real hardware |
+| [../games/README.md](../games/README.md) | METEOR RUN, a game in BASIC: loading and playing it, how it uses the hardware |
 | [insights.md](insights.md) | Things learned along the way (hardware quirks, tool quirks, source archaeology) |
 | [future-work.md](future-work.md) | Known limitations and ideas |
 

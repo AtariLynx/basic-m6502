@@ -134,6 +134,7 @@ through the Lynx boot ROM.
 
 - Build: `./build.sh` → `build/basic.lnx` (cartridge), `build/basic.rom`
 - Sources: [`src/`](src), tools: [`tools/`](tools), dev container with `vamos` and `gearlynx` features
+- Game: [METEOR RUN](games/README.md), ready to `LOAD`
 - Documentation, decisions and insights: [`docs/`](docs/README.md)
 
 ## File Information

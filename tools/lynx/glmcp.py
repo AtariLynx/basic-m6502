@@ -25,7 +25,7 @@ driver, and its symbol file next to it (basic.sym, loaded by Gearlynx): input
 goes into the driver's serial receive buffer.
 
 Start Gearlynx with:  gearlynx --mcp-http --headless --portable
-(or with a GUI:       gearlynx --mcp-http build/basic.lnx)
+(or with a GUI:       gearlynx --mcp-http build/basic.lnx)LIST
 
 Environment:
     GEARLYNX_MCP        server URL (default http://127.0.0.1:7777/mcp)

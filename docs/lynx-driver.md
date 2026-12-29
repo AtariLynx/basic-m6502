@@ -75,7 +75,7 @@ index `AutoIdx` is zero from the page zero clear.
 | `ISCNTC` | `NEWSTT`, before every statement | if the BREAK key was pressed (`KbdBreak`) or a control-C is pending, consume it and jump into BASIC's `STOP` logic with Z=1, C=1 (exactly what the Apple II version does by falling through `CMPI $83` into `STOP:`); otherwise return |
 | `CZGETL` | `GET` statement | return a pending character in A or 0, never wait, no echo |
 | `CQCOUT` | `SAVE` (Apple II code) | write the record `A1L`…`A2L` (inclusive) to the tape (serial line); registers not preserved |
-| `CQCSIN` | `LOAD` (Apple II code) | read a record into `A1L`…`A2L`; on BREAK or a checksum error it does not return |
+| `CQCSIN` | `LOAD` (Apple II code) | read a record into `A1L`…`A2L`; after the program record, on BREAK or a checksum error it does not return |
 
 `CQINCH` also implements the terminal conveniences: BS (`$08`) and DEL
 (`$7F`) become BASIC's `_` delete character (echoed as `BS SPACE BS`),
@@ -159,11 +159,15 @@ SAVE   ─► SYN size-lo size-hi x chk  SYN program… chk
   (`ERR`), which prints the message and goes to `OK`.
 
 Throughput: see [decisions.md](decisions.md#d21--the-tape-uses-the-terminals-serial-paths-at-9600-baud-user).
-`LOADED` (the Apple's message) has no CR LF, so `OK` does not follow it;
-BASIC simply waits for the next line.
+The Apple's code after the program record prints `LOADED` without CR LF and
+jumps to `FINI`. `CQCSIN` does not return to it: after the program record
+(`A1L` is past page zero, where the header is) it does the same itself and
+adds the CR LF, so `m6502.src` stays unchanged. No `OK` follows; BASIC waits
+for the next line.
 
 On the host: `tools/lynx/lynxtape.py save|load FILE` (hardware, pyserial),
-`tools/lynx/glmcp.py save|load FILE` (Gearlynx).
+`tools/lynx/glmcp.py save|load FILE` (Gearlynx). `tools/lynx/mktap.py
+GAME.bas` makes a tape from a listing, without a Lynx.
 
 ## LCD console
 

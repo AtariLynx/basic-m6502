@@ -115,7 +115,7 @@ def load(ser, path, tape):
     ser.write(tape)
     ser.flush()
     reply = read_until(ser, lambda d: False, 1.0)   # our echo, then BASIC
-    if reply.endswith(b"LOADED"):
+    if reply.rstrip(b"\r\n").endswith(b"LOADED"):   # older cartridges: no CR LF
         print("loaded %s: %s" % (path, tape_info(tape)))
     elif b"ERR" in reply[-16:]:
         raise SystemExit("the Lynx reported a checksum error; the program was cleared")

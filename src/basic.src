@@ -591,6 +591,9 @@ CQCSIN
 * ----------------------------------------------------------------------------
 * Read a record into A1L..A2L.  Anything before TAPE_SYNC is skipped.  The
 * BREAK key and a checksum error abort the LOAD.  Uses A, X, Y.
+* After the program record this does not return: it ends the LOAD as BASIC
+* does (TPDONE, then FINI, which resets the stack), but with the CR LF that
+* the Apple II code leaves out after "LOADED".
 .0		JSR	TapeIn
 		CMP	#TAPE_SYNC
 		BNE	.0
@@ -605,7 +608,14 @@ CQCSIN
 		JSR	TapeIn			; the checksum
 		CMP	TapeSum
 		BNE	TapeError
-		RTS
+		LDA	A1L+1			; page zero: that was the header
+		BEQ	.2
+		LDA	#<TPDONE		; "LOADED"
+		LDY	#>TPDONE
+		JSR	STROUT
+		JSR	CRDO
+		JMP	FINI
+.2		RTS
 
 
 NxtA1
