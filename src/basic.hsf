@@ -1,13 +1,13 @@
 * HandyROM specification for the Microsoft BASIC cartridge
 *
-* Build with:   handyrom src:basic.hsf      (cwd = build:)
+* Build with:   handyrom src:basic.hsf      (cwd = src or build)
 
 	.IN src:cartdefs.i
 
-	OUT build:basic.rom
+	OUT /build/basic.rom
 
 	FILE TITLE_FILE
-	BIN build:title.bin
+	BIN /build/title.bin
 
 	FILE MAIN_FILE
-	BIN build:basic.bin
+	BIN /build/basic.bin

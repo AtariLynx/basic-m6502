@@ -20,8 +20,7 @@ like a commercial cartridge, prints the original 1978 sign-on dialogue
 (`MEMORY SIZE?`, `TERMINAL WIDTH?`, `xxxxx BYTES FREE`), and runs BASIC with
 ~44 KB free for programs. `SAVE` and `LOAD` are the Apple II's cassette
 commands with the serial line as the tape; `tools/lynx/lynxtape.py` is the
-recorder on the PC side. On a RetroHQ Lynx GameDrive they use the file
-`/BASIC.TAP` on its memory card instead, when it exists.
+recorder on the PC side.
 
 ## Pieces
 
@@ -71,14 +70,13 @@ at **9600 baud, 8M1** (8 data bits, mark parity, 1 stop bit), power on.
 | Range | Use |
 | --- | --- |
 | `$0000`–`$0097` | BASIC page zero (variables, FAC, CHRGET, …). `ZPEND` marks the end. |
-| `$00B0`–`$00D2` | Lynx driver page zero variables (`ZPBASE`; `$00D3` too with `MAILBOX=0`) |
+| `$00B0`–`$00D3` | Lynx driver page zero variables (`ZPBASE`) |
 | `$00FF`–`$010F` | BASIC `LOFBUF`/`FBUFFR` (number formatting buffer across the page boundary, as designed) |
 | `$0110`–`$01FB` | Stack (`STKEND=507`) |
 | `$01FC`–`$01FF` | `BUF-4`…`BUF-1`, pre-buffer bytes BASIC relies on |
 | `$0200`–`$029F` | `BUF`: BASIC's 160 byte input line (`BUFPAG=2`) |
-| `$02A0`–`$02F1` | Debugger mailbox (`MAILBUF`, `MAILLEN`, `MAILIDX`; unused with `MAILBOX=0`) |
 | `$0300`–`$03FF` | Serial receive ring buffer |
-| `$0400`–`$0B03` | Lynx driver code, tables and font (`Start` is at `$0400`, the cartridge entry point) |
+| `$0400`–`$0AE4` | Lynx driver code, tables and font (`Start` is at `$0400`, the cartridge entry point) |
 | `$1000`–`$30A1` | BASIC interpreter (`ROMLOC`; `STMDSP` … `LASTWR`) |
 | `$3100`–`$DBFF` | BASIC program and variable space (`RAMLOC` … `MEMSIZ`) |
 | `$DC00`–`$FBDF` | LCD display buffer (8160 bytes) |
@@ -90,7 +88,7 @@ at **9600 baud, 8M1** (8 data bits, mark parity, 1 stop bit), power on.
 | Path | Content |
 | --- | --- |
 | `m6502.asm` | Original Microsoft source, unmodified |
-| `src/` | Lynx port sources: `basic.src` (driver), `keyboard.src` (on-screen keyboard), `m6502.src` + `font4x6.src` (generated), `title.src` + `sprites/boottitle.src` + `sprites/bootpal.src` (boot screen), `cartdefs.i`, `basic.hsf`, `boot/boot.src`, `include/harddefs.i` |
+| `src/` | Lynx port sources: `basic.src` (driver), `keyboard.src` (on-screen keyboard), `m6502.src`, `m6502-nodisk.src` (without LOAD/SAVE) + `font4x6.src` (generated), `title.src` + `sprites/boottitle.src` + `sprites/bootpal.src` (boot screen), `cartdefs.i`, `basic.hsf`, `Makefile` (Amiga build), `boot/boot.src`, `include/harddefs.i` |
 | `tools/handy/` | Original Epyx Amiga executables (`asm`, `handyrom`, …) and `run-handy.sh` |
 | `tools/lynx/` | Python tooling: translator, font generator, BIN reader, encryption, LNX builder, Gearlynx MCP client, LOAD/SAVE tape recorder (`lynxtape.py`), py65 simulator harness |
 | `art/boot/` | The boot screen as IFF files for Deluxe Paint and HandyCraft |

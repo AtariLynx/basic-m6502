@@ -10,8 +10,8 @@
 #   basic_enc.rom    the same with the Epyx encrypted boot block
 #   basic.lnx        basic_enc.rom with a 64 byte .lnx header for emulators
 #
-# Options: --serial --lcd --keyboard --gamedrive select driver features (default:
-# all four), --minimal selects none.
+# Options: --serial --lcd --keyboard select driver features (default: all
+# three), --minimal selects none.
 #
 # Requirements: python3, vamos (pip install amitools machine68k greenlet).
 set -euo pipefail
@@ -27,24 +27,27 @@ while [ "$#" -gt 0 ]; do
         --serial) features+=(SERIAL); default_features=0 ;;
         --lcd) features+=(LCD); default_features=0 ;;
         --keyboard) features+=(KEYBOARD); default_features=0 ;;
-        --gamedrive) features+=(GAMEDRIVE); default_features=0 ;;
         --minimal) default_features=0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
 done
 if [ "$default_features" -eq 1 ]; then
-    features=(SERIAL LCD KEYBOARD GAMEDRIVE)
+    features=(SERIAL LCD KEYBOARD)
 fi
+# basic.src includes what is not mentioned, so switch the others off
 asm_flags=()
-for feature in "${features[@]}"; do
-    asm_flags+=("+D$feature=1")
+for feature in SERIAL LCD KEYBOARD; do
+    case " ${features[*]} " in
+        *" $feature "*) asm_flags+=("+D$feature=1") ;;
+        *) asm_flags+=("+D$feature=0") ;;
+    esac
 done
 
-echo "== translate m6502.asm -> build/m6502-full.src"
-python3 tools/lynx/m10toasm.py m6502.asm build/m6502-full.src
-echo "== translate m6502.asm -> build/m6502-nodisk.src"
-python3 tools/lynx/m10toasm.py m6502.asm build/m6502-nodisk.src --define DISKO=0
+echo "== translate m6502.asm -> src/m6502.src"
+python3 tools/lynx/m10toasm.py m6502.asm src/m6502.src
+echo "== translate m6502.asm -> src/m6502-nodisk.src"
+python3 tools/lynx/m10toasm.py m6502.asm src/m6502-nodisk.src --define DISKO=0
 
 echo "== generate font"
 python3 tools/lynx/mkfont.py src/font4x6.src

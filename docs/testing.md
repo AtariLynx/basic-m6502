@@ -3,7 +3,7 @@
 ## Driver feature matrix
 
 Run `bash tools/lynx/test-driver.sh` to assemble all combinations of serial,
-LCD, keyboard and GameDrive, verify feature-specific symbols and reject
+LCD and keyboard, verify feature-specific symbols and reject
 keyboard without LCD. This checks assembly, not device behavior. The
 emulator and hardware tests below are still needed for runtime behavior.
 
@@ -17,7 +17,7 @@ and BASIC starts afterwards. Not yet tried on hardware.
 
 ## 1. The translated BASIC alone (py65)
 
-`tools/lynx/sim/sim.src` wraps `build/m6502-sim.src` with memory mapped host I/O;
+`tools/lynx/sim/sim.src` wraps `src/m6502.src` with memory mapped host I/O;
 `tools/lynx/simbasic.py` runs it on py65's 65C02 core. No Lynx hardware is
 involved, so this isolates translation problems.
 
@@ -71,21 +71,22 @@ python3 tools/lynx/glmcp.py call read_memory '{"area":0,"offset":"00B0","size":1
 python3 tools/lynx/glmcp.py type '10 PRINT "HI"\r'
 python3 tools/lynx/glmcp.py save hi.tap       # types SAVE, takes the tape from the UART trace
 python3 tools/lynx/glmcp.py type 'NEW\r'
-python3 tools/lynx/glmcp.py load hi.tap       # types LOAD, plays the tape into the mailbox
+python3 tools/lynx/glmcp.py load hi.tap       # types LOAD, plays the tape as serial input
 ```
 
 `save` turns on the `mikey.uart.transfers` trace while BASIC sends and
-collects the `TX START` bytes. `load` uses the mailbox (fast, any byte
-values); the UART path can be exercised by writing each byte to `SERDAT`
+collects the `TX START` bytes. `load` fills the driver's serial receive buffer
+(fast, any byte values); the UART itself can be exercised by writing each byte to `SERDAT`
 (`$FD8D`) with `write_mikey_register`, which the emulated wire loops back to
 the receiver. That is slow (one MCP call per byte) and not a timing test: if
 two writes land within one character time the second overwrites the first
 in the transmitter, so a rare checksum error there says nothing about the
 driver. Tapes from the emulator and from hardware are the same files.
 
-`glmcp.py type` writes into the driver mailbox (`$02A0`/`$02F0`/`$02F1`) in
-chunks of 80 bytes and waits for BASIC to consume each chunk. The emulator
-must be running (not paused). For scripted sessions import `glmcp` from
+`glmcp.py type` writes into the driver's serial receive ring buffer (`$0300`)
+and waits for BASIC to make room when it is full. This needs a build with the
+serial driver, and its `basic.sym` next to the ROM for the addresses of
+`RxHead` and `RxTail`. The emulator must be running (not paused). For scripted sessions import `glmcp` from
 Python (see the test snippets in the git history) or use `glmcp.py session
 rom inputfile`.
 
@@ -101,8 +102,8 @@ What was verified this way (Gearlynx 1.2.40):
   consumed by BASIC
 - transmit path: `get_uart_status` shows 9615 baud, `TXOPEN`, `PAREVEN`,
   last transmitted byte, no errors
-- `SAVE`, `NEW`, `LOAD`, `LIST`, `RUN` round trip, both through the mailbox
-  (`glmcp.py save/load`) and through the UART receive interrupt (each tape
+- `SAVE`, `NEW`, `LOAD`, `LIST`, `RUN` round trip, both through the
+  receive buffer (`glmcp.py save/load`) and through the UART receive interrupt (each tape
   byte written to `SERDAT` with `write_mikey_register`, looped back by the
   emulated wire); a 2121 byte tape (40 lines) arrived byte for byte, with
   no UART errors and `RxOvf` 0. In one of six such runs the checksum
@@ -110,16 +111,6 @@ What was verified this way (Gearlynx 1.2.40):
   explained; the suspect is the injection through the debugger (see below)
 - LOAD aborted by BREAK (`KbdBreak` set) and by a corrupted tape: `BREAK`
   or `ERR`, program cleared, BASIC continues
-- GameDrive LOAD/SAVE (Gearlynx's GameDrive emulation; the folder of the
-  `.lnx` is the memory card, so `truncate -s 45056 build/BASIC.TAP`
-  first): `SAVE`, `NEW`, `LOAD`, `LIST`, `RUN` round trip for programs of
-  106, 253, 255, 256 and 765 bytes (lengths whose low byte carries in the
-  command's length word); `BASIC.TAP` is byte for byte the serial tape of
-  the same program; LOAD from an all-zero file and from a corrupted file →
-  `ERR`, program cleared; SAVE to a read-only file → `ERR`, program kept,
-  file unchanged; without `BASIC.TAP`, and with the header flag cleared
-  (no GameDrive: the probe times out, `GdErr=10`), `glmcp.py save/load`
-  still work over the serial path
 - receive speed of `CQCSIN`: 966 16 MHz ticks per byte on average (≈60 µs,
   from the `cpu.instructions` trace), against 1144 µs per character at 9615
   baud

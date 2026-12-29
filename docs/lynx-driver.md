@@ -4,7 +4,7 @@
 (header block, `.IN 6502:include/harddefs.i`, configuration equates, code
 from `.OR`, system sources included at the end — here the BASIC interpreter
 is included *before* the driver because the driver refers to BASIC's
-equates). Existing serial, GameDrive and LCD routines and their variable
+equates). Existing serial and LCD routines and their variable
 declarations are included from `src/drivers/`; shared hooks, initialization
 and IRQ remain in `basic.src`. Feature variables use `.var` files, and
 the LCD module contains its tables. It provides:
@@ -13,39 +13,35 @@ the LCD module contains its tables. It provides:
 2. the BASIC I/O hooks `OUTCH`, `CQINCH`, `ISCNTC`, `CZGETL`,
 3. the ComLynx serial driver,
 4. the LCD text console,
-5. the Gearlynx debug output mirror and the debugger input mailbox
-   (`MAILBOX` build switch),
+5. the Gearlynx debug output mirror,
 6. the on-screen keyboard (`src/keyboard.src`, included by `basic.src`),
 7. the "cassette" routines `CQCOUT`/`CQCSIN` behind BASIC's `SAVE`/`LOAD`.
 
 ## Selecting drivers
 
-`./build.sh` enables all four drivers. To select a subset, pass only the
+`./build.sh` enables all three drivers. To select a subset, pass only the
 desired options, for example:
 
 ```sh
 ./build.sh --serial
-./build.sh --lcd --keyboard --gamedrive
+./build.sh --lcd --keyboard
 ./build.sh --minimal
 ```
 
-The options are `--serial`, `--lcd`, `--keyboard`, and `--gamedrive`.
+The options are `--serial`, `--lcd`, and `--keyboard`.
 `--minimal` selects none. The keyboard requires LCD; the assembler rejects
-keyboard without LCD. When assembling directly, set `SERIAL`, `LCD`,
-`KEYBOARD`, and/or `GAMEDRIVE` to 1 using HandyAsm's `+D` option, for example
-`+DSERIAL=1`. Omitted symbols default to 0, which disables the feature. A
+keyboard without LCD. When assembling directly, set `SERIAL`, `LCD`
+and/or `KEYBOARD` to 0 or 1 using HandyAsm's `+D` option, for example
+`+DSERIAL=0`. Omitted symbols default to 1, which includes the feature. A
 bare `+DSERIAL` defines the symbol as -1 and is rejected.
 
-The build generates both interpreter variants in `build/`; `basic.src`
-selects the one with LOAD/SAVE when serial or GameDrive is enabled. With
-neither transport, LOAD/SAVE and their hooks are omitted. GameDrive falls
-back to serial when both are enabled; without serial, failure to open the
-file reports `ERR`. Serial and LCD output are mirrored when both are
-enabled. The debugger output mirror and the `MAILBOX` switch are independent
-of these options. Without serial or keyboard, the default mailbox is the
-only input after the startup answers; on real hardware that configuration
-needs a debugger or another input integration. The minimal build retains
-the fixed cartridge memory layout and is not yet a host embedding interface.
+The build generates both interpreter variants in `src/`; `basic.src`
+includes `m6502.src` when serial is enabled. Without serial it includes
+`m6502-nodisk.src`: LOAD/SAVE and their hooks are omitted. Serial and LCD output are mirrored
+when both are enabled. The debugger output mirror is independent of these
+options. Without serial or keyboard there is no input after the startup
+answers; that configuration needs another input integration. The minimal
+build retains the fixed cartridge memory layout and is not yet a host embedding interface.
 
 ## Start-up (`Start`, at `$0400`)
 
@@ -62,11 +58,11 @@ first byte of the image. It:
   `PBKUP=$29`), `DISPADR`, the UART baud timer and `SERCTL`, and finally
   `DISPCTL=$0D` (colour, 4 bpp, DMA on); then flushes `SERDAT`,
 - loads the 32 palette registers and clears the console (`ClearAt`),
-- pre-loads the mailbox with the answers to BASIC's start-up questions
-  (`56319␍␍`, see [decisions.md](decisions.md#d6)); with `MAILBOX=0`
-  `PeekChar` reads them straight from `AutoAnswer` (index `AutoIdx`,
-  zero from the page zero clear),
 - enables interrupts, prints the banner, and `JMP INIT`.
+
+`PeekChar` first returns the answers to BASIC's start-up questions, the
+string `AutoAnswer` (`56319␍␍`, see [decisions.md](decisions.md#d6)); its
+index `AutoIdx` is zero from the page zero clear.
 
 `INIT` never returns; it falls into BASIC's main loop after the sign-on.
 
@@ -78,7 +74,7 @@ first byte of the image. It:
 | `CQINCH` | `INCHR` ← `INLIN` (line input) | wait for a character, return it in A; preserve X (the line index) and Y |
 | `ISCNTC` | `NEWSTT`, before every statement | if the BREAK key was pressed (`KbdBreak`) or a control-C is pending, consume it and jump into BASIC's `STOP` logic with Z=1, C=1 (exactly what the Apple II version does by falling through `CMPI $83` into `STOP:`); otherwise return |
 | `CZGETL` | `GET` statement | return a pending character in A or 0, never wait, no echo |
-| `CQCOUT` | `SAVE` (Apple II code) | write the record `A1L`…`A2L` (inclusive) to the tape (serial line or GameDrive); registers not preserved |
+| `CQCOUT` | `SAVE` (Apple II code) | write the record `A1L`…`A2L` (inclusive) to the tape (serial line); registers not preserved |
 | `CQCSIN` | `LOAD` (Apple II code) | read a record into `A1L`…`A2L`; on BREAK or a checksum error it does not return |
 
 `CQINCH` also implements the terminal conveniences: BS (`$08`) and DEL
@@ -88,7 +84,7 @@ case only), and typed characters are echoed — MS BASIC expects the terminal
 or system to echo; it only prints its own CR/LF after a line.
 
 The echo depends on where the character came from (`PeekChar` sets bit 7 of
-`InSrc` for serial input, clears it for mailbox and keyboard input). `OUTCH`
+`InSrc` for serial input, clears it for start-up answers and keyboard input). `OUTCH`
 has one output path with three sinks; `OutMode` (normally 0) leaves some
 out: bit 7 the serial port, bit 6 the LCD and debugger mirror. `BIT OutMode`
 puts them in N and V. The echo is `OutMode = InSrc`, `JSR OUTCH`.
@@ -96,7 +92,7 @@ puts them in N and V. The echo is `OutMode = InSrc`, `JSR OUTCH`.
 - **Serial input** is echoed only to the LCD and the debugger mirror. The terminal's TX and RX are on the same ComLynx
   wire, so it has already received — and displayed — its own character;
   sending it back would show it twice.
-- **Mailbox input** is echoed everywhere, like `OUTCH`, since the terminal
+- **Keyboard input** is echoed everywhere, like `OUTCH`, since the terminal
   never saw it (this also shows the pre-answered start-up questions).
 - **Delete** (`Rubout`): the LCD always gets `BS SPACE BS`. The terminal
   gets what completes the erase after what it already displayed of the key:
@@ -155,8 +151,7 @@ SAVE   ─► SYN size-lo size-hi x chk  SYN program… chk
   then A1+1. It gives both loops the Apple's inclusive end.
 - `TapeIn` is the input side: `KbdPoll`, discard any typed key (`KbdChar`)
   since keys are not tape data, abort on `KbdBreak`, else `GetChar` until a
-  byte is there. `GetChar` serves the serial ring buffer, and the mailbox
-  first when there is one, so `glmcp.py load` plays tapes into the emulator.
+  byte is there in the serial ring buffer.
 - `TapeBreak`/`TapeError`/`TapeAbort`: drain the line until it has been
   quiet for 6 frames (0.1 s, measured with `Frames`), `JSR SCRTCH` (BASIC's
   `NEW`: clears the incomplete program and resets the stack, returning to
@@ -169,38 +164,6 @@ BASIC simply waits for the next line.
 
 On the host: `tools/lynx/lynxtape.py save|load FILE` (hardware, pyserial),
 `tools/lynx/glmcp.py save|load FILE` (Gearlynx).
-
-### GameDrive (`/BASIC.TAP`)
-
-On a RetroHQ Lynx GameDrive the tape is the file `/BASIC.TAP` on the
-memory card (see [decisions.md](decisions.md#d24--the-gamedrives-memory-card-is-a-second-tape-file-basictap-user)).
-The file holds the same bytes as a serial tape. It must exist and be large
-enough (the cartridge cannot create files): `truncate -s 45056 BASIC.TAP`
-on the card.
-
-```
-CQCOUT/CQCSIN ─► TapeRec  header record: GD_OPEN "/BASIC.TAP"  ─► result 0?  yes: TapeGD=$FF
-                          each record:   GD_WRITE/GD_READ, length A2-A1+3
-                 TapePut / TapeIn        bytes through GdPut / GdGet (or SerPut / GetChar)
-                 TapeEnd                 command result; after the program: GD_CLOSE, result
-```
-
-- `GdPut`: wait for AUDIN (`IODAT` bit 4) low, `STA RCART_1`. `GdGet`: wait
-  for AUDIN high, `LDA RCART_0`. Both wait in `GdWait` (at most `GdLimit`
-  frames, `Frames` from the vertical blank interrupt).
-- `TapeRec` decides per LOAD/SAVE: the header record (`A1L+1` = 0, `POKER`
-  is in page zero) tries the open with `GdLimit=GD_PROBE` (10 frames). A
-  time-out or a result other than 0 leaves `TapeGD` = 0: the serial line.
-  Otherwise `GdLimit=GD_TIMEOUT` (60 frames) for the transfer.
-- `TapePut` and `TapeIn` dispatch on `TapeGD` bit 7. On the GameDrive
-  `TapeIn` does not poll the keyboard: a transfer takes well under a second.
-- `TapeEnd` returns A = 0 when the result (and the close) was `FR_OK` and
-  no wait timed out. `CQCSIN` ORs in the checksum difference and goes to
-  `TapeError`; `CQCOUT` goes to `SaveError`, which keeps the program.
-- The LNX header has the GameDrive flag (byte 60 = `$40`, see
-  [cartridge.md](cartridge.md#output-files)); without it the cartridge does
-  not answer and every LOAD/SAVE falls back to the serial line after the
-  10 frame probe.
 
 ## LCD console
 
@@ -272,7 +235,7 @@ instead of with Suzy sprites.
   while a program runs). Not in `GetChar`/`PeekChar` themselves, so a
   peek and the following get always see the same character.
 - **Input path**: the typed key is left in `KbdChar`, the lowest priority
-  source of `GetChar` (after the mailbox and the serial buffer). It clears
+  source of `GetChar` (after the serial buffer). It clears
   `InSrc`, so the echo also goes to the serial port: a connected terminal
   shows what was typed on the Lynx.
 - **Break**: MS BASIC's only break mechanism is control-C seen by
@@ -295,13 +258,12 @@ instead of with Suzy sprites.
   `$FDC1` and flushes with `$FDC0` on LF. The lines appear in the Trace
   Logger ("Debug Messages" filter) and over MCP `get_trace_log`. These
   addresses are unused Mikey space; writes are harmless on hardware.
-- **Mailbox input** (only when `MAILBOX` is 1, the default): a debugger
-  (Gearlynx MCP `write_memory`, Handebug) writes up to 80 bytes to
-  `MAILBUF` (`$02A0`), zero to `MAILIDX` (`$02F1`) and the count to
-  `MAILLEN` (`$02F0`). `GetChar` prefers the mailbox over the serial
-  buffer; `MAILLEN` returns to 0 when it has been consumed. Any byte values
-  work. `tools/lynx/glmcp.py type` and `load` do this. Set `MAILBOX .EQ 0`
-  in `basic.src` for a build without it (32 bytes smaller).
+- **Input**: there is no debugger-only input path. `tools/lynx/glmcp.py`
+  (`type`, `terminal`, `load`) acts as the UART interrupt does: it writes to
+  the ring buffer `RXBUF` (`$0300`) at `RxHead` and then advances `RxHead`,
+  after checking the free space against `RxTail`. BASIC treats this as serial
+  input (any byte values work), so the build needs the serial driver. Without
+  serial, use the on-screen keyboard through the emulated buttons.
 
 ## Register usage and zero page
 

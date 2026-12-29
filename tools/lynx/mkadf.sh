@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Make an Amiga floppy image with the art and src folders.
+# Make an Amiga floppy image with the art and src folders, and an empty build
+# folder for the output of src/Makefile.
 #
 #   mkadf.sh [output.adf]        default: build/basic.adf
 #
@@ -13,6 +14,6 @@ ADF=${1:-$ROOT/build/basic.adf}
 
 mkdir -p "$(dirname "$ADF")"
 xdftool -f "$ADF" create + format LynxBasic ofs \
-    + write "$ROOT/art" + write "$ROOT/src"
+    + write "$ROOT/art" + write "$ROOT/src" + makedir build
 xdftool "$ADF" info
 echo "== wrote $ADF"

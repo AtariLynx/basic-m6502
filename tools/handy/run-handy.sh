@@ -6,7 +6,10 @@
 #
 # Volumes (AmigaDOS style names usable in paths and .IN directives):
 #   handy:  tools/handy   6502:  src   src:  src   build:  build   sim:  tools/lynx/sim
-# The current directory of the Amiga process is build: unless HANDY_CWD is set.
+#   basic:  the project root
+# The current directory of the Amiga process is basic:build unless HANDY_CWD is
+# set.  Paths starting with "/" (the parent directory, as in basic.hsf) only
+# work from a directory inside basic:, the other volumes have no parent.
 #
 # The assembler is run as "asm-vamos", a copy of asm with a 2 byte patch that
 # skips the "lines per hour" statistic printed after a successful assembly:
@@ -26,10 +29,11 @@ else
     BIN="handy:$TOOL"
 fi
 exec vamos -q \
+    -V "basic:$ROOT" \
     -V "handy:$ROOT/tools/handy" \
     -V "6502:$ROOT/src" \
     -V "src:$ROOT/src" \
     -V "build:$ROOT/build" \
     -V "sim:$ROOT/tools/lynx/sim" \
-    --cwd "${HANDY_CWD:-build:}" \
+    --cwd "${HANDY_CWD:-basic:build}" \
     "$BIN" "$@"

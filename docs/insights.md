@@ -34,8 +34,8 @@ Things learned while doing the port that are worth keeping.
 - **On ComLynx the terminal sees its own keystrokes.** TX and RX share one
   wire, so every byte the terminal sends is also received by the terminal.
   Echoing serial input back over serial doubles it; the driver echoes serial
-  input only on the LCD/debugger, and mailbox input (which the terminal
-  never saw) on all three. Lower case typed on the terminal stays lower case
+  input only on the LCD/debugger, and on-screen keyboard input (which the
+  terminal never saw) on all three. Lower case typed on the terminal stays lower case
   there, although BASIC receives upper case.
 - **`MEMORY SIZE?` with an empty answer probes RAM upward** by writing
   `$55`/`$AA` — fatal on memory mapped hardware. Answer it.

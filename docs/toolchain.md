@@ -22,36 +22,40 @@ tools/handy/run-handy.sh asm basic.src +Obuild:basic.bin      # HANDY_CWD=src: t
 tools/handy/run-handy.sh handyrom src:basic.hsf
 ```
 
-`run-handy.sh` defines the AmigaDOS volumes `handy:` (tools/handy), `6502:`
-and `src:` (src/) and `build:` (build/), and sets the Amiga current
-directory to `build:` (override with `HANDY_CWD`). HandyAsm options are
+`run-handy.sh` defines the AmigaDOS volumes `basic:` (the project root),
+`handy:` (tools/handy), `6502:` and `src:` (src/) and `build:` (build/), and
+sets the Amiga current directory to `basic:build` (override with `HANDY_CWD`).
+`basic.hsf` names its files `/build/...`, relative to the parent of the
+current directory, so HandyROM must run in a directory inside `basic:`. HandyAsm options are
 `+O` output, `+L` listing, `+S` symbols, `+D` define, `+I` include path.
 
 ### Building an unencrypted ROM on AmigaOS
 
-`Makefile.amiga` is for the `make` executable in the project root. With the
-project available on an Amiga volume, create the existing `build` directory
-and assign `src:` and `6502:` to its `src` directory, `build:` to `build`,
-and `handy:` to `tools/handy`. For example, replace `Work:basic` below with
+`src/Makefile` is for the `make` executable in the project root. With the
+project available on an Amiga volume, create the `build` directory next to
+`src` and `art` if it does not exist, and assign `src:` and `6502:` to the
+`src` directory and `handy:` to `tools/handy`. For example, replace `Work:basic` below with
 the actual project location:
 
 ```text
 Assign src: Work:basic/src
 Assign 6502: Work:basic/src
-Assign build: Work:basic/build
 Assign handy: Work:basic/tools/handy
-CD src:
-Work:basic/make -f Work:basic/Makefile.amiga
+CD Work:basic/src
+/make
 ```
 
-The makefile names build output with the `build:` assign and sources relative
-to `src:`, so `src:` must be the current directory. The translated
-`build/m6502-full.src` and `build/m6502-nodisk.src`, and generated
-`src/font4x6.src`, must already exist. The default configuration enables SERIAL, LCD, KEYBOARD and GAMEDRIVE.
+The makefile names build output `/build/...` (on the Amiga a leading `/` is
+the parent directory) and sources relative to `src`, so `src` must be the
+current directory. It uses only sources in `src`: the generated `m6502.src`,
+`m6502-nodisk.src` and `font4x6.src` are committed. `/make -n` shows the
+commands without running them. The default configuration enables SERIAL, LCD and KEYBOARD.
 The `assemble` target builds only `basic.bin` and `title.bin`.
 
 The default target assembles `basic.bin` and `title.bin` and then invokes
-HandyROM with `src:basic.hsf`, producing `build/basic.rom`. As in the SDK
+HandyROM with `src:basic.hsf`, producing `build/basic.rom`. HandyROM also
+writes a listing of the ROM directory, `basic.dir`, always in the current
+directory: `src` here (ignored by git), `build` with `build.sh`. As in the SDK
 examples, HandyROM reads the assembler output directly; no conversion is
 needed ([why](translation.md#page-zero-is-only-reserved)). This ROM is
 unencrypted; this makefile does not generate an encrypted ROM or `.lnx`.
@@ -102,7 +106,7 @@ or use the dev container feature `.devcontainer/features/vamos`.
 | `glmcp.py` | Gearlynx MCP (HTTP) client used for headless testing |
 | `simbasic.py` + `sim/sim.src` | py65 harness running the translated BASIC with host stdio ([testing.md](testing.md)) |
 | `patch-asm.py` | HandyAsm patch described above |
-| `mkadf.sh` | Makes `build/basic.adf`, an Amiga floppy image with the `art` and `src` folders (needs `xdftool` from amitools) |
+| `mkadf.sh` | Makes `build/basic.adf`, an Amiga floppy image with the `art` and `src` folders and an empty `build` (needs `xdftool` from amitools) |
 
 ## HandyAsm `.bin` object format
 
@@ -130,8 +134,8 @@ text file automatically when it is named like the ROM (`basic.sym` next to
 
 ## Build steps (`build.sh`)
 
-1. `m10toasm.py` generates `build/m6502-full.src` and
-   `build/m6502-nodisk.src` (the latter with `--define DISKO=0`)
+1. `m10toasm.py` generates `src/m6502.src` and
+   `src/m6502-nodisk.src` (the latter with `--define DISKO=0`)
 2. `mkfont.py src/font4x6.src`
 3. HandyAsm `basic.src` → `build/basic.bin`, `.lst`, `.hsym` (+ `sym2txt.py` → `.sym`)
 4. HandyAsm `title.src` (with `sprites/boottitle.src` and `sprites/bootpal.src`) → `build/title.bin`

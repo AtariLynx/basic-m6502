@@ -40,4 +40,4 @@ A2L		.EQ	$D2
 CQCOUT
 CQCSIN		RTS
 
-		.IN	build:m6502-sim.src
+		.IN	src:m6502.src

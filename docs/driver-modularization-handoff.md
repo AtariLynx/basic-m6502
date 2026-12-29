@@ -7,7 +7,7 @@ Modularize the Lynx BASIC driver without changing the original
 Driver selection is now implemented; the host integration and detailed
 size measurements described below remain future work.
 
-- Isolate GameDrive LOAD/SAVE, LCD text console, on-screen keyboard and
+- Isolate the LCD text console, on-screen keyboard and
   ComLynx serial support into separately includable source modules, including
   their feature-specific variables. The keyboard already has a separate
   [source file](../src/keyboard.src), but its variables, initialization and
@@ -20,9 +20,8 @@ size measurements described below remain future work.
   the minimal build still depends on debugger I/O and fixed memory layout.
 - The keyboard requires the LCD console. Reject an invalid combination
   explicitly or otherwise make that dependency clear at build time. **Implemented.**
-- Keep GameDrive's serial fallback when serial is enabled. If GameDrive
-  cannot be opened and serial is disabled, report an error rather than
-  pretending the operation succeeded. **Implemented.**
+- LOAD/SAVE use the serial line only and are included with the serial driver.
+  **Implemented.**
 - When both LCD and serial are enabled, continue mirroring output to both.
   When only one is enabled, output goes to that device. **Implemented.**
 - The embedding program supplies a **plain-text, line-numbered BASIC listing**
@@ -64,17 +63,15 @@ translation and `PUSHF` page-boundary guards when applicable; see
 ## Dependencies and integration hazards
 
 - [`basic.src`](../src/basic.src) combines startup, I/O hooks, feature
-  variables, interrupt handling, tape dispatch, GameDrive, LCD code and
+  variables, interrupt handling, LOAD/SAVE, LCD code and
   tables. `keyboard.src` calls LCD drawing, scrolling and clear routines.
-- Both the keyboard and GameDrive timeout logic use `Frames`, advanced by the
+- Both the keyboard and the LOAD abort logic use `Frames`, advanced by the
   vertical-blank interrupt. Serial receive shares the interrupt handler.
   Keep the necessary timer/IRQ support when either feature needs it, including
   configurations without LCD output.
-- GameDrive and serial LOAD/SAVE share tape framing, checksum and error
-  handling. `TapeRec`, `TapePut`, `TapeIn` and `TapeEnd` currently dispatch
-  between them; the full configuration must retain its current fallback and
-  error behavior. The serial receive buffer and optional debugger mailbox
-  also participate in input. Preserve the full build's debugger behavior.
+- LOAD/SAVE read and write through the terminal's serial paths (`GetChar`,
+  `SerPut`), so the serial receive buffer serves both. Preserve the full
+  build's debugger output.
 - The generated interpreter expects `OUTCH`, `CQINCH`, `ISCNTC`, `CZGETL`
   and `RAMLOC`; with LOAD/SAVE enabled it also expects `CQCOUT`, `CQCSIN`,
   `A1L` and `A2L`. Coordinate interpreter generation with feature selection:
@@ -125,8 +122,7 @@ serial ring buffer and LCD framebuffer are not included in the table.
    including bounded input, startup, completion/error control transfer,
    memory ownership, and I/O requirements. Test normal completion and errors.
 4. Assemble and exercise the full build, no-options build, LCD-only,
-   serial-only, LCD+keyboard, GameDrive without serial, and full GameDrive
-   with serial fallback. Reject keyboard-without-LCD. Test LOAD/SAVE success
+   serial-only and LCD+keyboard. Reject keyboard-without-LCD. Test LOAD/SAVE success
    and error paths where enabled, as well as the no-LOAD/SAVE interpreter.
    Do not assume a successful assembly proves runtime behavior.
 5. Measure each option as a reproducible incremental build, identifying any
@@ -142,7 +138,6 @@ printf '45000\n\n10 PRINT 2+2\n20 END\nRUN\n' |
   tools/lynx/sim/build-sim.sh -i - --quiet
 ```
 
-See [testing.md](testing.md) for Gearlynx and hardware procedures, including
-GameDrive round trips and failure cases. Tests involving actual serial
+See [testing.md](testing.md) for Gearlynx and hardware procedures. Tests involving actual serial
 hardware should be reported separately from emulator tests. Update the driver,
 translation, build and testing documentation to match the final interface.

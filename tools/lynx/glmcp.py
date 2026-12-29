@@ -7,7 +7,7 @@ and test the BASIC cartridge headless.
     glmcp.py call <tool> [json-args]       call a tool, print the result
     glmcp.py boot <rom> [bios]             load BIOS (default LYNXBOOT.IMG in
                                            the repo root) and ROM, run
-    glmcp.py type "text"                   push text into the driver mailbox
+    glmcp.py type "text"                   send text as serial input
                                            ("\\r" for return)
     glmcp.py log                           print the debug output lines
     glmcp.py screen out.png                save a screenshot
@@ -17,8 +17,12 @@ and test the BASIC cartridge headless.
                                            shown (boots rom first if given)
     glmcp.py save FILE                     SAVE: record the tape BASIC sends
                                            (UART trace) to FILE
-    glmcp.py load FILE                     LOAD: play FILE back through the
-                                           mailbox (see lynxtape.py for FILE)
+    glmcp.py load FILE                     LOAD: play FILE back as serial
+                                           input (see lynxtape.py for FILE)
+
+type, session, terminal, save and load need a ROM built with the serial
+driver, and its symbol file next to it (basic.sym, loaded by Gearlynx): input
+goes into the driver's serial receive buffer.
 
 Start Gearlynx with:  gearlynx --mcp-http --headless --portable
 (or with a GUI:       gearlynx --mcp-http build/basic.lnx)
@@ -51,7 +55,7 @@ TOKEN = os.environ.get("GEARLYNX_MCP_TOKEN")
 HOST = os.environ.get("GEARLYNX_MCP_HOST")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-MAILBUF, MAILLEN, MAILIDX, MAILMAX = 0x02A0, 0x02F0, 0x02F1, 80
+RXBUF = 0x0300              # serial receive ring buffer, as in src/basic.src
 
 _id = 0
 _protocol = "2025-11-25"
@@ -123,8 +127,13 @@ def write_bytes(addr, data):
         raise RuntimeError("write_memory failed: %r" % (r,))
 
 
-def mailbox_busy():
-    return read_mem(MAILLEN, 1)[0] != 0
+def symbol(name):
+    r = call("lookup_symbol_by_name", {"name": name})
+    matches = r.get("matches") if isinstance(r, dict) else None
+    if not matches:
+        raise SystemExit("symbol %s not found: this needs a ROM built with the serial driver "
+                         "and its .sym file next to it" % name)
+    return int(matches[0]["address"].lstrip("$"), 16)
 
 
 def mem_bytes(r):
@@ -142,21 +151,27 @@ def mem_bytes(r):
 
 def type_text(text, timeout=10.0):
     text = text.replace("\\r", "\r").replace("\\n", "\r")
-    mailbox_write(text.encode("latin-1"), timeout)
+    serial_write(text.encode("latin-1"), timeout)
 
 
-def mailbox_write(data, timeout=10.0):
-    """Hand bytes to the driver as if typed, 80 at a time (any byte values)."""
+def serial_write(data, timeout=10.0):
+    """Hand bytes to BASIC as serial input (any byte values): put them in the
+    driver's receive ring buffer as its UART interrupt would, waiting while
+    it is full.  Unlike a real sender this cannot collide with BASIC's own
+    output on the half duplex wire."""
+    rxhead, rxtail = symbol("RxHead"), symbol("RxTail")
+    t0 = time.time()
     while data:
-        chunk, data = data[:MAILMAX], data[MAILMAX:]
-        t0 = time.time()
-        while mailbox_busy():
+        head, tail = read_mem(rxhead, 1)[0], read_mem(rxtail, 1)[0]
+        n = min(len(data), (tail - head - 1) & 0xFF, 0x100 - head)
+        if n == 0:
             if time.time() - t0 > timeout:
-                raise RuntimeError("mailbox not consumed (is BASIC waiting for input?)")
+                raise RuntimeError("serial input not consumed (is BASIC waiting for input?)")
             time.sleep(0.02)
-        write_bytes(MAILBUF, chunk)
-        write_bytes(MAILIDX, [0])
-        write_bytes(MAILLEN, [len(chunk)])
+            continue
+        write_bytes(RXBUF + head, data[:n])
+        write_bytes(rxhead, [(head + n) & 0xFF])
+        data, t0 = data[n:], time.time()
 
 
 def debug_log(start=None):
@@ -207,13 +222,12 @@ def save_tape(path, timeout=60.0):
 
 
 def load_tape(path):
-    """LOAD in the emulator: the tape goes in through the mailbox, which the
-    driver's GetChar reads before the serial buffer."""
+    """LOAD in the emulator: the tape goes in as serial input."""
     tape = open(path, "rb").read()
     if find_tape(tape) != (0, len(tape)):
         raise SystemExit("%s is not a complete tape" % path)
     type_text("LOAD\r")
-    mailbox_write(tape, timeout=30.0)
+    serial_write(tape, timeout=30.0)
     print("sent %s: %s" % (path, tape_info(tape)))
 
 
@@ -228,7 +242,7 @@ def boot(rom, bios=None):
 
 def terminal(rom=None):
     """Interactive session: a thread polls the debug output, the main thread
-    reads lines from the keyboard and pushes them into the mailbox."""
+    reads lines from the keyboard and sends them as serial input."""
     if rom:
         boot(rom)
         print("[booting, waiting for the sign-on...]")

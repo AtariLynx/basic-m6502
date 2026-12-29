@@ -431,3 +431,6 @@ build/
 __pycache__/
 tools/lynx/sim/sim.bin
 *.hsym
+
+# ROM directory listing HandyROM writes when run from src/Makefile
+src/basic.dir

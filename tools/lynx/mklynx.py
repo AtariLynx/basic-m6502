@@ -63,10 +63,7 @@ def cmd_lnx(rom, out, title="Microsoft BASIC", manufacturer="Microsoft/Lynx"):
     hdr = b"LYNX" + struct.pack("<HHH", page, 0, 1)
     hdr += title.encode("latin-1")[:31].ljust(32, b"\0")
     hdr += manufacturer.encode("latin-1")[:15].ljust(16, b"\0")
-    # rotation, AUDIN, EEPROM, 2 spare, SD API.  EEPROM $40 (bit 6, "SD")
-    # with SD API 0 (GameDrive) enables the GameDrive's file commands
-    # (LOAD/SAVE to /BASIC.TAP); no EEPROM chip (bits 0-2 = 0).
-    hdr += bytes([0, 0, 0x40, 0, 0, 0])
+    hdr += bytes(6)                       # rotation, AUDIN, EEPROM, 2 spare, SD API
     assert len(hdr) == 64
     open(out, "wb").write(hdr + image)
     print("%s: %d bytes" % (out, 64 + len(image)))

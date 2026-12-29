@@ -16,8 +16,6 @@
 *   ZPBASE-$00FE  Lynx driver page zero variables
 *   $00FF-$010F   BASIC FOUT buffer, $0110-$01FB stack, $01FC-$01FF BUF-4..-1
 *   $0200-$029F   BASIC input buffer BUF (BUFPAG=2, BUFLEN=160)
-*   $02A0-$02F1   emulator "mailbox" (keyboard input through a debugger,
-*                 only when MAILBOX is set)
 *   $0300-$03FF   serial receive ring buffer
 *   $0400-ROMLOC  this driver, font and tables (ROMLOC = $1000)
 *   ROMLOC-LASTWR BASIC interpreter ("ROM" image, in RAM)
@@ -41,8 +39,9 @@
 * ===                 =======================================================
 * ===========================================================================
 
-* Drivers to include: 1 = yes, 0 = no (default).  Set with +DSERIAL=1 etc.; a
-* bare +DSERIAL defines -1, which the check below rejects.
+* Drivers to include: 1 = yes (default), 0 = no.  Set with +DSERIAL=0 etc.; a
+* bare +DSERIAL defines -1, which the check below rejects.  LOAD and SAVE use
+* the serial line, so they are only there with SERIAL.
 	#IFNDEF SERIAL
 SERIAL		.EQ	1
 	#ENDIF
@@ -52,10 +51,7 @@ LCD		.EQ	1
 	#IFNDEF KEYBOARD
 KEYBOARD	.EQ	1
 	#ENDIF
-	#IFNDEF GAMEDRIVE
-GAMEDRIVE	.EQ	0
-	#ENDIF
-	#IF {SERIAL*SERIAL}+{LCD*LCD}+{KEYBOARD*KEYBOARD}+{GAMEDRIVE*GAMEDRIVE}<>SERIAL+LCD+KEYBOARD+GAMEDRIVE
+	#IF {SERIAL*SERIAL}+{LCD*LCD}+{KEYBOARD*KEYBOARD}<>SERIAL+LCD+KEYBOARD
 		.ECHO	"ERROR: driver symbols must be 0 or 1, e.g. +DSERIAL=1"
 		.BY	ERROR_DRIVER_SYMBOL_NOT_0_OR_1
 	#ENDIF
@@ -81,16 +77,6 @@ DISPBUF		.EQ	$DC00			; 8160 byte display buffer
 MEMTOP		.EQ	DISPBUF-1		; highest address BASIC may use
 TEXT_COLOR	.EQ	1			; palette index used for text
 
-* Debugger mailbox (Gearlynx MCP / Handebug): write up to 80 characters to
-* MAILBUF and then the count to MAILLEN; the driver consumes them as if they
-* were typed on the terminal.  MAILBOX=0 builds without it (for hardware);
-* BASIC's start-up questions are then answered straight from AutoAnswer.
-MAILBOX		.EQ	1
-MAILBUF		.EQ	$02A0
-MAILMAX		.EQ	80
-MAILLEN		.EQ	$02F0
-MAILIDX		.EQ	$02F1
-
 * Gearlynx debug output registers (unused Mikey addresses, harmless on hardware)
 DBG_FLUSH	.EQ	$FDC0
 DBG_CHAR	.EQ	$FDC1
@@ -100,16 +86,6 @@ RXBUF		.EQ	$0300			; 256 byte receive ring buffer
 * LOAD/SAVE record start (ASCII SYN), the serial stand-in for the Apple II
 * cassette's leader and sync bit.
 TAPE_SYNC	.EQ	$16
-
-* RetroHQ Lynx GameDrive: LOAD/SAVE use the file GD_PATH on its memory card
-* when it can be opened (the cartridge cannot create files, so it must
-* exist), else the serial line.  Command bytes as in RetroHQ's LynxGDLib.
-GD_OPEN		.EQ	2			; path, 0 -> result
-GD_READ		.EQ	5			; length word -> data, result
-GD_WRITE	.EQ	6			; length word, data -> result
-GD_CLOSE	.EQ	7			; -> result
-GD_PROBE	.EQ	10			; frames to wait while opening
-GD_TIMEOUT	.EQ	60			; frames to wait during a transfer
 
 * ===========================================================================
 * ===                  ======================================================
@@ -121,11 +97,11 @@ GD_TIMEOUT	.EQ	60			; frames to wait during a transfer
 * ROMLOC.  It expects OUTCH, CQINCH, ISCNTC, CZGETL and RAMLOC from us.
 
 		.LIST	OFF
-	#IF SERIAL+GAMEDRIVE>0
-		.IN	build:m6502-full.src
+	#IF SERIAL>0
+		.IN	m6502.src
 	#ENDIF
-	#IF SERIAL+GAMEDRIVE=0
-		.IN	build:m6502-nodisk.src
+	#IF SERIAL<1
+		.IN	m6502-nodisk.src
 	#ENDIF
 		.LIST	ON
 
@@ -162,18 +138,13 @@ Frames		.DS	1		; incremented by the vertical blank interrupt
 	#IF KEYBOARD>0
 		.IN	drivers/keyboard.var
 	#ENDIF
-	#IF SERIAL+GAMEDRIVE>0
+	#IF SERIAL>0
 A1L		.DS	2		; CQCOUT/CQCSIN: first and last address
 A2L		.DS	2		; (the Apple II monitor's A1 and A2)
 TapeSum		.DS	1		; record checksum
 	#ENDIF
-	#IF GAMEDRIVE>0
-		.IN	drivers/gamedrive.var
-	#ENDIF
 
-	#IF MAILBOX<1
 AutoIdx		.DS	1		; next AutoAnswer character
-	#ENDIF
 
 	#IF *>$FF
 		.ECHO	"ERROR: Lynx driver page zero variables overflow page zero"
@@ -246,21 +217,6 @@ Start
 		JSR	ClearAt
 	#ENDIF
 
-		;------	Pre-answer BASIC's start up questions through the mailbox:
-		;------	"MEMORY SIZE?" gets the top of free RAM, "TERMINAL WIDTH?"
-		;------	an empty line (keeps LINLEN).  Both are echoed as typed.
-		;------	(Without the mailbox AutoIdx=0 from the page zero clear.)
-	#IF MAILBOX>0
-		LDX	#AUTO_LEN-1
-.4		LDA	AutoAnswer,X
-		STA	MAILBUF,X
-		DEX
-		BPL	.4
-		STZ	MAILIDX
-		LDA	#AUTO_LEN
-		STA	MAILLEN
-	#ENDIF
-
 		CLI
 
 		;------	Sign on (serial port, LCD and debugger), cold start BASIC.
@@ -305,6 +261,10 @@ MikeyVal
 						; hardware powers up driving TTL high)
 	#ENDIF
 
+* Answers to BASIC's start-up questions, which PeekChar returns before any
+* other input (AutoIdx is 0 from the page zero clear): "MEMORY SIZE?" gets
+* the top of free RAM, "TERMINAL WIDTH?" an empty line (keeps LINLEN).  Both
+* are echoed as if typed.
 AutoAnswer	.AS	"56319"			; MEMTOP = $DBFF
 		.BY	13,13
 AUTO_LEN	.EQ	*-AutoAnswer
@@ -349,9 +309,9 @@ OUTCH
 
 CQINCH
 * ----------------------------------------------------------------------------
-* Wait for a character from the terminal, mailbox or keyboard and return it
-* in A.  Preserves X and Y.  Translates BS/DEL to BASIC's "_" delete
-* character and lower case to upper case, and echoes printable characters
+* Wait for a character from the terminal or keyboard and return it in A.
+* Preserves X and Y.  Translates BS/DEL to BASIC's "_" delete character
+* and lower case to upper case, and echoes printable characters
 * (BASIC answers CR with its own CRLF).  Serial input is not echoed to the
 * serial port: the terminal sees its own characters on the shared wire.
 		PHX
@@ -403,7 +363,7 @@ Rubout
 * after what it already showed of the key: SPACE BS after BS (its cursor went
 * back), BS SPACE BS after DEL (not shown), and after a typed "_" (which
 * printed itself) BS BS SPACE SPACE BS BS SPACE BS, which ends in the same
-* place.  Mailbox and keyboard input were not seen by the terminal at all.
+* place.  Keyboard input was not seen by the terminal at all.
 		LDY	#RubAll-Text
 		BIT	InSrc
 		BPL	.1
@@ -482,23 +442,15 @@ ISCNTC
 PeekChar
 * ----------------------------------------------------------------------------
 * Return the next input character in A with C=1 without taking it, or A=0,
-* C=0 if none is pending.  Priority: debugger mailbox (or AutoAnswer),
-* serial receive buffer, on-screen keyboard.  Sets InSrc (bit 7: serial) and
-* leaves the source's read index in X for GetChar.  KbdPoll is called by the
-* hooks, not here, so a peek and the following get see the same character.
+* C=0 if none is pending.  Priority: AutoAnswer, serial receive buffer,
+* on-screen keyboard.  Sets InSrc (bit 7: serial) and leaves the source's
+* read index in X for GetChar.  KbdPoll is called by the hooks, not here, so
+* a peek and the following get see the same character.
 		STZ	InSrc
-	#IF MAILBOX>0
-		LDA	MAILLEN
-		BEQ	.0
-		LDX	MAILIDX
-		LDA	MAILBUF,X
-	#ENDIF
-	#IF MAILBOX<1
 		LDX	AutoIdx
 		CPX	#AUTO_LEN
 		BCS	.0
 		LDA	AutoAnswer,X
-	#ENDIF
 		BRA	.1
 .0
 	#IF SERIAL>0
@@ -540,31 +492,15 @@ GetChar
 		RTS
 	#ENDIF
 .0
-	#IF MAILBOX>0
-		LDY	MAILLEN
-		BNE	.1
-	#ENDIF
-	#IF MAILBOX<1
 		LDY	AutoIdx
 		CPY	#AUTO_LEN
 		BCC	.1
-	#ENDIF
 	#IF KEYBOARD>0
 		STZ	KbdChar			; keyboard
 	#ENDIF
 		RTS
-	#IF MAILBOX>0
-.1		STX	MAILIDX			; mailbox
-		CPX	MAILLEN
-		SEC
-		BNE	.9
-		STZ	MAILLEN			; all of it consumed
-		STZ	MAILIDX
-	#ENDIF
-	#IF MAILBOX<1
 .1		STX	AutoIdx			; AutoAnswer
 		SEC
-	#ENDIF
 .9		RTS
 
 
@@ -625,7 +561,7 @@ NmiHandler	RTI
 * ===                    ====================================================
 * ===========================================================================
 
-	#IF SERIAL+GAMEDRIVE>0
+	#IF SERIAL>0
 * BASIC's LOAD and SAVE are the Apple II ones (m6502.src): they call the
 * monitor's cassette routines with an address range in A1L..A2L, first for
 * the 3 byte header (program size, at POKER) and then for the program text
@@ -633,76 +569,43 @@ NmiHandler	RTI
 * TAPE_SYNC, the bytes A1..A2 (inclusive, as on the Apple) and an XOR
 * checksum seeded with $FF.  The bytes go through SerPut and come back
 * through GetChar, the same paths as terminal text.
-*
-* With a GameDrive the tape is the file GD_PATH instead, holding the same
-* bytes: TapeRec opens it for the header record and turns each record
-* into one read or write command, TapeEnd closes it after the program.
 
 CQCOUT
 * ----------------------------------------------------------------------------
 * Write the record A1L..A2L.  Uses A, X, Y.
-		LDA	#GD_WRITE
-		JSR	TapeRec
 		LDA	#TAPE_SYNC
-		JSR	TapePut
+		JSR	SerPut
 		LDA	#$FF
 		STA	TapeSum
 .0		LDA	(A1L)
-		JSR	TapePut			; preserves A
+		JSR	SerPut			; preserves A
 		EOR	TapeSum
 		STA	TapeSum
 		JSR	NxtA1
 		BCC	.0
 		LDA	TapeSum
-		JSR	TapePut
-		JSR	TapeEnd
-		BNE	SaveError
-		RTS
+		JMP	SerPut
 
 
 CQCSIN
 * ----------------------------------------------------------------------------
-* Read a record into A1L..A2L.  On the serial line anything before
-* TAPE_SYNC is skipped; on the GameDrive a wrong first byte spoils the
-* checksum seed instead (the record has a fixed length there).  The BREAK
-* key and a checksum error abort the LOAD.  Uses A, X, Y.
-		LDA	#GD_READ
-		JSR	TapeRec
+* Read a record into A1L..A2L.  Anything before TAPE_SYNC is skipped.  The
+* BREAK key and a checksum error abort the LOAD.  Uses A, X, Y.
 .0		JSR	TapeIn
-		EOR	#TAPE_SYNC
-		BEQ	.1
-	#IF GAMEDRIVE>0
-		BIT	TapeGD
-		BPL	.0
-	#ENDIF
-	#IF GAMEDRIVE<1
-		BRA	.0
-	#ENDIF
-.1		EOR	#$FF			; $FF after a good TAPE_SYNC
+		CMP	#TAPE_SYNC
+		BNE	.0
+		LDA	#$FF
 		STA	TapeSum
-.2		JSR	TapeIn
+.1		JSR	TapeIn
 		STA	(A1L)
 		EOR	TapeSum
 		STA	TapeSum
 		JSR	NxtA1
-		BCC	.2
+		BCC	.1
 		JSR	TapeIn			; the checksum
-		EOR	TapeSum
-		STA	TapeSum
-		JSR	TapeEnd
-		ORA	TapeSum
+		CMP	TapeSum
 		BNE	TapeError
 		RTS
-
-
-SaveError
-* ----------------------------------------------------------------------------
-* A SAVE to the GameDrive failed: report ERR, but keep the program (STKINI
-* resets the stack as BASIC's own error exit does).
-		JSR	STKINI
-		LDA	#<TapeErrTxt
-		LDY	#>TapeErrTxt
-		JMP	ERRFIN
 
 
 NxtA1
@@ -721,15 +624,8 @@ NxtA1
 
 TapeIn
 * ----------------------------------------------------------------------------
-* Wait for the next byte of a record (GetChar: serial port, or the mailbox in
-* the emulator), or from the GameDrive.  Keys typed on the on-screen
-* keyboard are not data; its BREAK key aborts.  Uses A, X, Y.
-	#IF GAMEDRIVE>0
-		BIT	TapeGD
-		BPL	.0
-		JMP	GdGet
-.0
-	#ENDIF
+* Wait for the next byte of a record from the serial port.  Keys typed on
+* the on-screen keyboard are not data; its BREAK key aborts.  Uses A, X, Y.
 	#IF KEYBOARD>0
 		JSR	KbdPoll
 		STZ	KbdChar
@@ -774,17 +670,6 @@ TapeAbort	STA	A1L			; A1 is not needed any more
 TapeErrTxt	.BY	13,10
 		.AS	"ERR"
 		.BY	0
-
-
-	#IF GAMEDRIVE>0
-		.IN	drivers/gamedrive.src
-	#ENDIF
-	#IF GAMEDRIVE<1
-TapePut		JMP	SerPut
-TapeRec		RTS
-TapeEnd		LDA	#0
-		RTS
-	#ENDIF
 	#ENDIF
 
 * ===========================================================================

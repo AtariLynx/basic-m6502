@@ -11,7 +11,7 @@ port; a small text console on the LCD mirrors the dialogue.
 | [decisions.md](decisions.md) | Decision log: every non-obvious choice and why |
 | [toolchain.md](toolchain.md) | Running the original Epyx Amiga tools (HandyAsm, HandyROM) on Linux with vamos; the HandyAsm patch |
 | [translation.md](translation.md) | How `m6502.asm` (PDP-10 MACRO-10 syntax) is translated to HandyAsm syntax, and the Lynx configuration of BASIC |
-| [lynx-driver.md](lynx-driver.md) | The Lynx side: serial driver, LCD console, BASIC I/O hooks, LOAD/SAVE, debugger mailbox |
+| [lynx-driver.md](lynx-driver.md) | The Lynx side: serial driver, LCD console, BASIC I/O hooks, LOAD/SAVE |
 | [cartridge.md](cartridge.md) | ROM layout, Epyx boot block and its encryption, `.lnx` / `.rom` outputs |
 | [handycraft.md](handycraft.md) | Using HandyCraft, the Epyx sprite tool for the Amiga: running it, commands, source output, display emulation |
 | [testing.md](testing.md) | Testing with the py65 simulator, Gearlynx headless over MCP, and on real hardware |
