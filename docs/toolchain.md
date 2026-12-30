@@ -113,10 +113,15 @@ stays pristine.
 ### Installing vamos, the SDK and the encryption
 
 ```bash
-pip install amitools machine68k greenlet     # (--break-system-packages on Debian/Ubuntu python)
+pip install amitools==0.11.0 machine68k==0.5.3 greenlet==3.5.6
 ```
 
-or use the dev container feature `.devcontainer/features/vamos`. Outside the
+Use `--break-system-packages` on Debian/Ubuntu Python if needed. These are the
+versions pinned in the dev container, which also pins py65 and pyserial.
+The base image and OS packages are not pinned, so this is not a fully locked
+build environment.
+
+Or use the dev container feature `.devcontainer/features/vamos`. Outside the
 dev container, install the SDK and the encryption with their own scripts:
 
 ```bash

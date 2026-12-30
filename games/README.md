@@ -94,7 +94,8 @@ leaves the number of the zombie for BASIC to `PEEK`.
 
 Edit `deadcenter.bas` (the pictures are text, from line 3100) and make a new
 tape. The program needs `-c`, which leaves out comments and spaces: only about
-370 bytes are free while it runs.
+370 bytes are free while it runs. Compaction preserves spaces within DATA
+values and rejects jumps to removed REM lines.
 
 ```bash
 python3 tools/mktap.py -c games/deadcenter.bas

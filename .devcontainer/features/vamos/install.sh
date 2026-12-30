@@ -19,7 +19,7 @@ else
     $PIP "amitools==$VERSION"
 fi
 # Runtime dependencies of vamos that amitools does not pull in automatically
-$PIP machine68k greenlet
+$PIP machine68k==0.5.3 greenlet==3.5.6
 
 # Make sure console scripts are on everybody's PATH
 for tool in vamos xdftool hunktool rdbtool romtool typetool fdtool; do

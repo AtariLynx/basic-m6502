@@ -6,7 +6,9 @@
 	"features": {
 		"ghcr.io/devcontainers/features/python:1": {},
 		// vamos runs the original Epyx Amiga tools (HandyAsm, HandyROM) of epyx-sdk
-		"./features/vamos": {},
+		"./features/vamos": {
+			"version": "0.11.0"
+		},
 		// HANDY: and 6502: of an Epyx development Amiga, with asm and handyrom as commands
 		"./features/epyx-sdk": {},
 		// epyx-encrypt adds the encrypted boot header a real Lynx needs
@@ -26,7 +28,7 @@
 	"postStartCommand": "for n in 0 1 2 3; do [ -e /dev/ttyUSB$n ] || sudo mknod -m 666 /dev/ttyUSB$n c 188 $n; [ -e /dev/ttyACM$n ] || sudo mknod -m 666 /dev/ttyACM$n c 166 $n; done",
 	// py65 is used by tools/simbasic.py to validate the translated BASIC,
 	// pyserial by tools/lynxtape.py (LOAD/SAVE over a real serial port)
-	"postCreateCommand": "python3 -m pip install --break-system-packages --user py65 pyserial",
+	"postCreateCommand": "python3 -m pip install --break-system-packages --user py65==1.2.0 pyserial==3.5",
 	"customizations": {
 		"vscode": {
 			"settings": {

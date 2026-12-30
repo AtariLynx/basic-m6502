@@ -58,19 +58,25 @@ def crunch(text, words, compact=False):
     """Tokenise one line, without its number, as CRUNCH does."""
     out, i = bytearray(), 0
     data = False                            # in DATA: copied up to the ":"
+    data_field_start = False
     while i < len(text):
         c = text[i]
         if c == '"':
             end = text.find('"', i + 1)
             end = len(text) if end < 0 else end + 1
             out += text[i:end].encode("ascii")
+            data_field_start = False
             i = end
             continue
-        if c == " " and compact:
+        if c == " " and compact and (not data or data_field_start):
             i += 1
             continue
         if c == ":":
             data = False
+        elif data and c == ",":
+            data_field_start = True
+        elif data and c != " ":
+            data_field_start = False
         if data or c == " " or "0" <= c <= ";":
             out.append(ord(c))
             i += 1
@@ -87,6 +93,7 @@ def crunch(text, words, compact=False):
                     out += text[i:].encode("ascii")
                     return bytes(out)
                 data = word == "DATA"
+                data_field_start = data
                 break
         else:
             out.append(ord(c))
@@ -94,10 +101,49 @@ def crunch(text, words, compact=False):
     return bytes(out)
 
 
+def jump_targets(body, words):
+    """Find literal jump targets outside strings, DATA and REM."""
+    jump_tokens = {0x80 + words.index(word) for word in ("GOTO", "GOSUB", "THEN", "RUN")}
+    data_token = 0x80 + words.index("DATA")
+    rem_token = 0x80 + words.index("REM")
+    data = False
+    i = 0
+    while i < len(body):
+        c = body[i]
+        if c == ord('"'):
+            end = body.find(b'"', i + 1)
+            i = len(body) if end < 0 else end + 1
+            continue
+        if c == ord(":"):
+            data = False
+        elif not data and c == rem_token:
+            break
+        elif not data and c == data_token:
+            data = True
+        elif not data and c in jump_tokens:
+            j = i + 1
+            while j < len(body):
+                while j < len(body) and body[j] == ord(" "):
+                    j += 1
+                start = j
+                while j < len(body) and ord("0") <= body[j] <= ord("9"):
+                    j += 1
+                if j == start:
+                    break
+                yield int(body[start:j])
+                while j < len(body) and body[j] == ord(" "):
+                    j += 1
+                if j == len(body) or body[j] != ord(","):
+                    break
+                j += 1
+        i += 1
+
+
 def program(listing, words, compact=False):
     """The program text TXTTAB..VARTAB-1 for a listing."""
     out, last = bytearray(), -1
     dropped = set()
+    targets = set()
     for n, line in enumerate(listing.splitlines(), 1):
         line = line.strip()
         if not line:
@@ -112,16 +158,17 @@ def program(listing, words, compact=False):
             raise SystemExit("line %d: too long to edit on the Lynx (%d characters)" % (n, len(line)))
         if not line.isascii():
             raise SystemExit("line %d: not ASCII" % n)
+        last = number
         if compact and m.group(2).startswith("REM"):
             dropped.add(number)
             continue
         body = crunch(m.group(2), words, compact)
+        if compact:
+            targets.update(jump_targets(body, words))
         link = TXTTAB + len(out) + 4 + len(body) + 1
         out += link.to_bytes(2, "little") + number.to_bytes(2, "little") + body + b"\0"
-        last = number
-    for target in re.findall(r"(?:GOTO|GOSUB|THEN) *(\d+)", listing):
-        if int(target) in dropped:
-            raise SystemExit("line %s is a REM line and a jump target: not possible with -c" % target)
+    for target in sorted(targets & dropped):
+        raise SystemExit("line %s is a REM line and a jump target: not possible with -c" % target)
     return bytes(out) + b"\0\0"
 
 

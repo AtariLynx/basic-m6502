@@ -39,7 +39,7 @@
 - **Lynx specific statements/functions** through `USR()`/`POKE` helpers:
   joystick reading (`PEEK(64688)` works already since `JOYSTICK` is memory
   mapped), sound, palette.
-- **Shrink `ROMLOC`**: the driver ends at `$0AE4`; `ROMLOC=$0C00` would
+- **Shrink `ROMLOC`**: the driver ends at `$0AF5`; `ROMLOC=$0C00` would
   give BASIC programs another 1 KB.
 - **Automated regression**: a `pytest` that assembles, runs the py65
   harness with canned programs, and (when Gearlynx and the boot ROM are

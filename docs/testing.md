@@ -1,5 +1,10 @@
 # Testing
 
+## Python regression tests
+
+Run `python3 -m unittest discover -s tools -p 'test_*.py' -v` to check the
+translator's LOAD/SAVE switch, tape generation and boot-screen sprite packing.
+
 ## Driver feature matrix
 
 Run `bash tools/test-driver.sh` to assemble all combinations of serial,

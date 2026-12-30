@@ -81,7 +81,7 @@ at **9600 baud, 8M1** (8 data bits, mark parity, 1 stop bit), power on.
 | `$01FC`–`$01FF` | `BUF-4`…`BUF-1`, pre-buffer bytes BASIC relies on |
 | `$0200`–`$029F` | `BUF`: BASIC's 160 byte input line (`BUFPAG=2`) |
 | `$0300`–`$03FF` | Serial receive ring buffer |
-| `$0400`–`$0AE4` | Lynx driver code, tables and font (`Start` is at `$0400`, the cartridge entry point) |
+| `$0400`–`$0AF5` | Lynx driver code, tables and font (`Start` is at `$0400`, the cartridge entry point) |
 | `$1000`–`$30A1` | BASIC interpreter (`ROMLOC`; `STMDSP` … `LASTWR`) |
 | `$3100`–`$DBFF` | BASIC program and variable space (`RAMLOC` … `MEMSIZ`) |
 | `$DC00`–`$FBDF` | LCD display buffer (8160 bytes) |
