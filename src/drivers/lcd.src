@@ -91,9 +91,21 @@ ConDrawAt	STA	Temp0
 .1		EOR	ConInv
 		TAX				; X = 4 pixel row pattern
 		LDA	ExpandA,X
+	#IF KEYBOARD>0
+		BIT	KbdInk
+		BPL	.3
+		ASL	A			; text pen 1 -> keyboard pen 2
+.3
+	#ENDIF
 		STA	(ConPtr),Y
 		INY
 		LDA	ExpandB,X
+	#IF KEYBOARD>0
+		BIT	KbdInk
+		BPL	.4
+		ASL	A
+.4
+	#ENDIF
 		STA	(ConPtr),Y
 		TYA				; next pixel row: +80 bytes
 		CLC
@@ -217,9 +229,9 @@ pat		.=	0
 pat		.=	pat+1
 	#ENDM
 
-* Palette: GREEN0-15, then BLUERED0-15.  0 = background, 1 = light grey text.
-Palette		.BY	$00,$0C,$08,$00,$00,$00,$00,$00
+* Palette: GREEN0-15, then BLUERED0-15.  0 = background, 1 = text, 2 = keyboard.
+Palette		.BY	$00,$0F,$0C,$00,$00,$00,$00,$00
 		.BY	$00,$00,$00,$00,$00,$00,$00,$00
-		.BY	$10,$CC,$88,$00,$00,$00,$00,$00
+		.BY	$10,$8F,$CC,$00,$00,$00,$00,$00
 		.BY	$00,$00,$00,$00,$00,$00,$00,$00
 

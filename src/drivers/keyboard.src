@@ -122,7 +122,7 @@ KbdShow
 .2		LDA	KbdHelp,X
 		LDY	#KBD_TOP
 		PHX
-		JSR	ConDrawAt
+		JSR	KbdDrawAt
 		PLX
 		DEX
 		BPL	.2
@@ -251,7 +251,19 @@ KbdDrawKey
 .0		LDX	KbdC
 		LDY	KbdR
 		INC	KbdC
-		JMP	ConDrawAt
+		JMP	KbdDrawAt
+
+
+KbdDrawAt
+* ----------------------------------------------------------------------------
+* Draw a keyboard glyph with palette index 2 instead of the console's index 1.
+		PHA
+		LDA	#$80
+		STA	KbdInk
+		PLA
+		JSR	ConDrawAt
+		STZ	KbdInk
+		RTS
 
 
 * Key layout, KBD_ROWS x KBD_COLS glyphs.  Codes $80.. are key symbols whose

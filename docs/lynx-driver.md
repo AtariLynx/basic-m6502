@@ -177,8 +177,9 @@ GAME.bas` makes a tape from a listing, without a Lynx.
   three planes of 100 bytes (`Font01`, `Font23`, `Font45`: two 4-pixel rows
   per byte), so `ConDrawAt` fetches with `LDA FontNN-FONT_FIRST,X`, X = the
   character code: no multiply, no pointer. A 4 pixel row is exactly 2
-  display bytes, so glyphs are drawn with a 16 entry expansion table and no
-  shifting; the next pixel row is Y+80 (`TYA / ADC #79 / TAY`, the high
+  display bytes, so glyphs are drawn with 16 entry expansion tables; keyboard
+  pixels are shifted to select their own palette colour. The next pixel row
+  is Y+80 (`TYA / ADC #79 / TAY`, the high
   byte of `ConPtr` bumped on carry). Row addresses come from `RowLo`/`RowHi`.
 - `ConDraw` draws at the cursor, `ConDrawAt` at column X, row Y (the
   keyboard uses it, so it never touches `ConX`/`ConY`). `CursorOn` and
@@ -197,7 +198,8 @@ GAME.bas` makes a tape from a listing, without a Lynx.
 - A block cursor (glyph 127) is shown while waiting for input. Glyphs
   128–131 are the keyboard's SPACE, DELETE, RETURN and BREAK key symbols;
   BASIC never prints them (`OUTCH` strips bit 7).
-- Palette: colour 0 dark blue background, colour 1 light grey text (`$CCC`).
+- Palette: colour 0 dark blue background, colour 1 yellow text (`$FF8`),
+  colour 2 light grey keyboard (`$CCC`).
 
 ## On-screen keyboard (`src/drivers/keyboard.src`)
 
@@ -225,6 +227,9 @@ instead of with Suzy sprites.
   redrawn. Each key is 3 columns (" X "); the selected one is inverted
   (`KbdDrawSel` sets `ConInv` around `KbdDrawKey`). A key's glyph is
   `KbdGlyphs[KbdRowBase[row] + column]`.
+- Keyboard glyphs use `KbdDrawAt` to select palette colour 2 for the help
+  line, keys and selection. Console text continues to use colour 1, including
+  when the keyboard is visible.
 - **A** types the selected key, **B** is a delete shortcut (BS, which
   `CQINCH` turns into BASIC's `_`).
 - The keyboard's **BREAK** key breaks a running program, see below.

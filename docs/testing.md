@@ -4,6 +4,8 @@
 
 Run `python3 -m unittest discover -s tools -p 'test_*.py' -v` to check the
 translator's LOAD/SAVE switch, tape generation and boot-screen sprite packing.
+The keyboard colour rendering test also needs `py65` and HandyAsm; it is
+skipped when either is unavailable.
 
 ## Driver feature matrix
 

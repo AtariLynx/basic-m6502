@@ -9,7 +9,7 @@ from MACRO-10 to HandyAsm and adds a Lynx-specific driver. The full toolchain us
 the original [Epyx Handy Software Development Kit](https://github.com/AtariLynx/handy-devkit).
 
 See the [historical overview](docs/microsoft-basic-history.md) for the original
-interpreter's background.
+interpreter's background and README.
 
 ## Features
 
@@ -24,7 +24,7 @@ interpreter's background.
 
 ## Get the cartridge
 
-When a release is available, download the `.lnx` cartridge image from the
+You can download the `.lnx` cartridge image from the
 [releases page](https://github.com/microsoft/atarilynx/basic-m6502/releases), or build
 one from source below. The Lynx boot ROM `LYNXBOOT.IMG` is not included in this repository.
 
