@@ -9,8 +9,8 @@ translator's LOAD/SAVE switch, tape generation and boot-screen sprite packing.
 
 Run `bash tools/test-driver.sh` to assemble all combinations of serial,
 LCD and keyboard, verify feature-specific symbols and reject
-keyboard without LCD. This checks assembly, not device behavior. The
-emulator and hardware tests below are still needed for runtime behavior.
+keyboard without LCD. This checks assembly, not device behavior; runtime
+behavior requires emulator or hardware testing.
 
 ## Boot screen
 
@@ -18,7 +18,7 @@ The boot screen was booted in Gearlynx 1.2.40 through the real boot ROM, with th
 display memory filled with `$F7` at power-on (the boot ROM clears it): every
 pixel of the frame buffer (`$0400`) matches the sprites in `src/boot/boottitle.src`,
 on the black (pen 10) of `ClearSprite` in `src/title.src`,
-and BASIC starts afterwards. Not yet tried on hardware.
+and BASIC starts afterwards.
 
 ## 1. The translated BASIC alone (py65)
 
@@ -120,7 +120,7 @@ What was verified this way (Gearlynx 1.2.40):
   from the `cpu.instructions` trace), against 1144 µs per character at 9615
   baud
 
-### Gearlynx on the PC, project in the dev container
+### Gearlynx on the PC, project in the Dev Container
 
 Run the Gearlynx window on the PC, to see and play, and send programs to it
 from the dev container. This is for Docker Desktop, tested on Windows; for
@@ -247,6 +247,8 @@ Commodore 64. Output is limited by the serial line (≈ 870 characters/s).
 
 ## 3. Real hardware
 
+BASIC and its serial transfers have also been tested on real Lynx hardware.
+
 - ComLynx connector: data on one pin, open collector with pull-up to +5 V,
   plus ground and +5 V. Use a ComLynx-to-TTL-serial adapter (the TTL `TX`
   must be open collector / diode-isolated onto the data line, `RX` reads the
@@ -273,8 +275,7 @@ Commodore 64. Output is limited by the serial line (≈ 870 characters/s).
   ```
 
   It types `SAVE`/`LOAD` itself, waits for BASIC's CR LF before sending (the
-  wire is half duplex), and checks both checksums. Not yet tried on
-  hardware.
+  wire is half duplex), and checks both checksums.
 
 ### The serial port from the dev container (Windows host)
 

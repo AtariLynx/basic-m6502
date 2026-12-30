@@ -217,9 +217,9 @@ pat		.=	0
 pat		.=	pat+1
 	#ENDM
 
-* Palette: GREEN0-15, then BLUERED0-15.  0 = background, 1 = text.
-Palette		.BY	$00,$0F,$08,$00,$00,$00,$00,$00
+* Palette: GREEN0-15, then BLUERED0-15.  0 = background, 1 = light grey text.
+Palette		.BY	$00,$0C,$08,$00,$00,$00,$00,$00
 		.BY	$00,$00,$00,$00,$00,$00,$00,$00
-		.BY	$10,$8F,$88,$00,$00,$00,$00,$00
+		.BY	$10,$CC,$88,$00,$00,$00,$00,$00
 		.BY	$00,$00,$00,$00,$00,$00,$00,$00
 

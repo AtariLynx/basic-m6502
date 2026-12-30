@@ -8,6 +8,7 @@ port; a small text console on the LCD mirrors the dialogue.
 | Document | Content |
 | --- | --- |
 | [overview.md](overview.md) | What was built, how the pieces fit, memory map, quick start |
+| [microsoft-basic-history.md](microsoft-basic-history.md) | Historical overview of the original Microsoft BASIC source |
 | [decisions.md](decisions.md) | Decision log: every non-obvious choice and why |
 | [toolchain.md](toolchain.md) | Running the original Epyx Amiga tools (HandyAsm, HandyROM) on Linux with vamos; the HandyAsm patch |
 | [translation.md](translation.md) | How `m6502.asm` (PDP-10 MACRO-10 syntax) is translated to HandyAsm syntax, and the Lynx configuration of BASIC |

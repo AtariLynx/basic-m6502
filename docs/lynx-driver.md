@@ -197,7 +197,7 @@ GAME.bas` makes a tape from a listing, without a Lynx.
 - A block cursor (glyph 127) is shown while waiting for input. Glyphs
   128–131 are the keyboard's SPACE, DELETE, RETURN and BREAK key symbols;
   BASIC never prints them (`OUTCH` strips bit 7).
-- Palette: colour 0 dark blue background, colour 1 white text.
+- Palette: colour 0 dark blue background, colour 1 light grey text (`$CCC`).
 
 ## On-screen keyboard (`src/drivers/keyboard.src`)
 

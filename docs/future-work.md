@@ -5,8 +5,7 @@
 - **LOAD/SAVE without names.** One program per tape file, as on the Apple
   II; the host tool picks the file. Tapes hold tokenised BASIC and only load
   into a build with the same token table. `LOAD` does not check the size
-  against `MEMSIZ` (a tape from this build always fits). LOAD/SAVE over
-  the serial line is not yet tried on hardware.
+  against `MEMSIZ` (a tape from this build always fits).
 - **Half duplex serial.** Typing while BASIC prints corrupts both directions
   (inherent to ComLynx; the same happens between two Lynxes).
 - **Pasting speed.** The 256 byte receive buffer absorbs bursts, but a long
@@ -14,9 +13,6 @@
   (`RxOvf` counts drops; it is not reported anywhere yet).
 - **Upper case only input.** Lower case letters are converted on input,
   including inside strings typed at `INPUT`. (`GET` returns raw characters.)
-- **Not yet verified on real hardware** — only in Gearlynx (which models the
-  ComLynx wire, the boot ROM and the Epyx boot block faithfully) and the
-  py65 simulator.
 - Boot takes several seconds (Epyx boot block hashing the ROM), like a
   commercial cartridge.
 

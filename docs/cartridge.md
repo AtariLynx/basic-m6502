@@ -86,11 +86,11 @@ overwrites any changes.
 The Mikey boot ROM reads the first bytes of the cartridge, RSA-decrypts them
 with the public key into `$0200`, and jumps there. Epyx's boot block then:
 
-1. loads file 0 and displays it with Suzy,
-2. builds a 256 byte S-box, hashes the cartridge contents (every 16th byte
+1. Loads file 0 and displays it with Suzy,
+2. Builds a 256 byte S-box, hashes the cartridge contents (every 16th byte
    block, all 256 pages) and compares the result with the 16 byte check
    string embedded in the block — looping forever on mismatch,
-3. clears the palette, loads file 1 and jumps to its load address.
+3. Clears the palette, loads file 1 and jumps to its load address.
 
 `boot.src` is the original source from `AtariLynx/handy-encryption`
 (release 10-Apr-90), unmodified, and is in
