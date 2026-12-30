@@ -1,0 +1,49 @@
+#!/bin/sh
+# Adds the encrypted boot header to a Lynx ROM, with the steps of Epyx's DOIT
+# script. Usage: epyx-encrypt <input.rom> <output.lyx>
+set -e
+[ $# -eq 2 ] || { echo "Usage: epyx-encrypt <input.rom> <output.lyx>"; exit 1; }
+size=$(($(wc -c < "$1") / 1024))
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp /opt/epyx-encryption/doit/* "$work"
+mkdir "$work/df0"
+cp /opt/epyx-encryption/keyfiles/* "$work/df0"
+cp "$1" "$work/image.rom"
+
+run() {
+    "$@" > log 2>&1 || { cat log; echo "$* failed"; exit 1; }
+}
+
+# RSA step: encrypts $1 to $2, which must become $3 bytes. The df0 directory is
+# the floppy that went to the separate encryption Amiga. The first four returns
+# answer the prompts for the key disks and the input disk. REALBIG then asks for
+# the next disk and only quits, with an error, when that has no input file.
+rsa() {
+    cp "$1" df0/input
+    { printf '\n\n\n\n'; n=0
+      until [ -s df0/output ] || [ $n -ge 120 ]; do sleep 1; n=$((n + 1)); done
+      rm df0/input; printf '\n'; } |
+        vamos -q -V "df0:$work/df0" -- realbig > log 2>&1 || true
+    [ -f df0/output ] && [ "$(wc -c < df0/output)" -eq "$3" ] || { cat log; echo "realbig failed"; exit 1; }
+    mv df0/output "$2"
+}
+
+(
+    cd "$work"
+    printf 'ROMSIZE\t.EQ %d*1024\n' "$size" > romsize.i
+    run vamos -q -- buildchk image.rom "$size"
+    run asm boot
+    run asmstrip boot.bin boot.raw
+    run asmstrip boot2.bin boot2.raw
+    run vamos -q -- premod boot.raw input1
+    run vamos -q -- premod boot2.raw input2
+    rsa input1 output1 153
+    rsa input2 output2 255
+    run vamos -q -- postmod output1 boot.raw 3
+    run vamos -q -- postmod output2 boot2.raw 5
+    run vamos -q -- buildrom image.rom "$size"
+)
+cp "$work/image.rom" "$2"
+echo "$2 is ready"

@@ -2,7 +2,7 @@
 * === font4x6.src - 3x5 pixel font in a 4x6 cell for the LCD text console
 * ===========================================================================
 *
-* GENERATED FILE - DO NOT EDIT.  Produced by tools/lynx/mkfont.py.
+* GENERATED FILE - DO NOT EDIT.  Produced by tools/mkfont.py.
 * 100 glyphs (ASCII 32..127, keyboard symbols 128..131) stored as three
 * planes of 100 bytes, one per pair of pixel rows: Font01 holds rows 0/1,
 * Font23 rows 2/3, Font45 rows 4/5 (row 5 is the empty spacing row).  The

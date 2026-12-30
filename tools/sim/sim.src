@@ -1,0 +1,43 @@
+* ===========================================================================
+* sim.src - host simulator harness for the translated Microsoft BASIC.
+*
+* Assembled with HandyAsm; executed by tools/simbasic.py (py65) with the
+* I/O "registers" below mapped to the host terminal.  This is NOT the Lynx
+* build: it exists to validate the m6502.asm -> m6502.src translation on its
+* own, with no Lynx hardware involved.
+* ===========================================================================
+
+SIMOUT		.EQ	$F001	; write: character out
+SIMIN		.EQ	$F004	; read: blocking character in
+SIMPEEK		.EQ	$F005	; read: next pending character or 0 (non destructive)
+SIMGET		.EQ	$F006	; read: pending character or 0 (destructive)
+SIMEXIT		.EQ	$F0FF	; write: terminate simulation
+
+		.OR	$0400
+		.RU	Start
+Start		LDX	#$FB
+		TXS
+		JMP	INIT		; BASIC cold start (INIT builds the page zero vectors)
+
+OUTCH		STA	SIMOUT
+		RTS
+CQINCH		LDA	SIMIN
+		RTS
+CZGETL		LDA	SIMGET
+		RTS
+ISCNTC		LDA	SIMPEEK
+		BEQ	.1
+		CMP	#3
+		BNE	.1
+		LDA	SIMGET
+		CMP	#3
+		JMP	STOP
+.1		RTS
+RAMLOC		.EQ	{LASTWR+$FF}&$FF00
+* LOAD/SAVE "cassette" routines: no tape in the simulator
+A1L		.EQ	$D0
+A2L		.EQ	$D2
+CQCOUT
+CQCSIN		RTS
+
+		.IN	src:m6502.src

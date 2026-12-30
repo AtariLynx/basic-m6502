@@ -13,18 +13,39 @@ With BASIC at its `OK` prompt and no terminal program using the port:
 
 ```bash
 pip install pyserial
-python3 tools/lynx/lynxtape.py -p /dev/ttyUSB0 load games/deadcenter.tap
+python3 tools/lynxtape.py -p /dev/ttyUSB0 load games/deadcenter.tap
 ```
 
 The tool types `LOAD` for you, so do not type it on the Lynx. When the Lynx
 shows `LOADED`, type `RUN` (Option 1 shows the keyboard). Setting up the
 sprites takes about 8 seconds.
 
-In Gearlynx, started with `--mcp-http`:
+## Load a game into Gearlynx
+
+Start Gearlynx with the cartridge and its MCP server, on the PC for example:
+
+```powershell
+C:\Gearlynx\Gearlynx.exe --mcp-http build\basic.lnx
+```
+
+In the dev container (Docker Desktop), once per terminal:
 
 ```bash
-python3 tools/lynx/glmcp.py load games/deadcenter.tap
+export GEARLYNX_MCP=http://host.docker.internal:7777/mcp
+export GEARLYNX_MCP_HOST=127.0.0.1:7777
+python3 tools/glmcp.py call debug_continue
 ```
+
+Then, when BASIC shows `OK`:
+
+```bash
+python3 tools/glmcp.py load games/deadcenter.tap
+python3 tools/glmcp.py type 'RUN\r'
+```
+
+Click the Gearlynx window to play: arrow keys, Z is A, X is B, A is Option 1.
+For the settings needed once, renamed cartridges and errors see
+[testing.md](../docs/testing.md#gearlynx-on-the-pc-project-in-the-dev-container).
 
 Both games use driver variables at the addresses 176 to 194 (`build/basic.sym`):
 a build with other drivers or new variables may move them.
@@ -76,14 +97,14 @@ tape. The program needs `-c`, which leaves out comments and spaces: only about
 370 bytes are free while it runs.
 
 ```bash
-python3 tools/lynx/mktap.py -c games/deadcenter.bas
+python3 tools/mktap.py -c games/deadcenter.bas
 ```
 
 After a change of the engine, assemble it and put it into the listing first:
 
 ```bash
-HANDY_CWD=basic:games tools/handy/run-handy.sh asm deadcenter.src +Obuild:deadcenter.bin
-python3 tools/lynx/mldata.py games/deadcenter.bas build/deadcenter.bin
+(cd games && asm deadcenter.src +O/build/deadcenter.bin)
+python3 tools/mldata.py games/deadcenter.bas build/deadcenter.bin
 ```
 
 The program must not wait in one place for more than a second, for example in
@@ -108,7 +129,7 @@ Fly through a meteor storm. Dodging a meteor scores 1, shooting one scores
 `meteor.bas` and make a new tape:
 
 ```bash
-python3 tools/lynx/mktap.py games/meteor.bas
+python3 tools/mktap.py games/meteor.bas
 ```
 
 The sprites are pictures in the `DATA` lines from 3100 on (`.` is clear, `1`

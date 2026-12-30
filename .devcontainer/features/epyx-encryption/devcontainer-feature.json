@@ -1,0 +1,6 @@
+{
+    "id": "epyx-encryption",
+    "version": "1.0.0",
+    "name": "Epyx cartridge encryption for the Atari Lynx",
+    "description": "Adds the epyx-encrypt command, which gives a ROM its encrypted boot header with the original Epyx programs and key files. Needs vamos and epyx-sdk."
+}

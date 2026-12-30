@@ -2,7 +2,7 @@
 
 ## Driver feature matrix
 
-Run `bash tools/lynx/test-driver.sh` to assemble all combinations of serial,
+Run `bash tools/test-driver.sh` to assemble all combinations of serial,
 LCD and keyboard, verify feature-specific symbols and reject
 keyboard without LCD. This checks assembly, not device behavior. The
 emulator and hardware tests below are still needed for runtime behavior.
@@ -11,21 +11,21 @@ emulator and hardware tests below are still needed for runtime behavior.
 
 The boot screen was booted in Gearlynx 1.2.40 through the real boot ROM, with the
 display memory filled with `$F7` at power-on (the boot ROM clears it): every
-pixel of the frame buffer (`$0400`) matches the sprites in `src/sprites/boottitle.src`,
+pixel of the frame buffer (`$0400`) matches the sprites in `src/boot/boottitle.src`,
 on the black (pen 10) of `ClearSprite` in `src/title.src`,
 and BASIC starts afterwards. Not yet tried on hardware.
 
 ## 1. The translated BASIC alone (py65)
 
-`tools/lynx/sim/sim.src` wraps `src/m6502.src` with memory mapped host I/O;
-`tools/lynx/simbasic.py` runs it on py65's 65C02 core. No Lynx hardware is
+`tools/sim/sim.src` wraps `src/m6502.src` with memory mapped host I/O;
+`tools/simbasic.py` runs it on py65's 65C02 core. No Lynx hardware is
 involved, so this isolates translation problems.
 
 ```bash
 pip install py65
 printf '45000\n\n\nPRINT 2+2\n10 PRINT "HI":GOTO 10\nRUN\n\003\n' > t.txt
-tools/lynx/sim/build-sim.sh -i t.txt              # translate, assemble sim.src, run
-tools/lynx/sim/build-sim.sh --interactive         # type at it (end with EOF)
+tools/sim/build-sim.sh -i t.txt              # translate, assemble sim.src, run
+tools/sim/build-sim.sh --interactive         # type at it (end with EOF)
 ```
 
 The first three lines answer `MEMORY SIZE?`, `TERMINAL WIDTH?` (in the
@@ -43,7 +43,7 @@ The quickest way to interact is the terminal mode:
 
 ```bash
 gearlynx --headless --mcp-http --portable &        # MCP server on http://127.0.0.1:7777/mcp
-python3 tools/lynx/glmcp.py terminal build/basic.lnx
+python3 tools/glmcp.py terminal build/basic.lnx
 ```
 
 It boots the ROM and then behaves like a serial terminal: lines you type go
@@ -54,24 +54,24 @@ so an `INPUT` prompt without a newline shows up only after you answer.)
 Step by step, the same thing with individual commands:
 
 ```bash
-python3 tools/lynx/glmcp.py boot build/basic.lnx   # load_bios, load_media, enable debug output, run
+python3 tools/glmcp.py boot build/basic.lnx   # load_bios, load_media, enable debug output, run
 sleep 10                                           # boot block hash + sign-on
-python3 tools/lynx/glmcp.py log                    # everything BASIC printed
-python3 tools/lynx/glmcp.py type '10 FOR I=1 TO 5\r20 PRINT I,I*I\r30 NEXT\rRUN\r'
-python3 tools/lynx/glmcp.py log
-python3 tools/lynx/glmcp.py screen lcd.png         # LCD console screenshot
-python3 tools/lynx/glmcp.py type '\x03'            # control-C (python escapes are not interpreted; use a script)
-python3 tools/lynx/glmcp.py call get_uart_status
-python3 tools/lynx/glmcp.py call read_memory '{"area":0,"offset":"00B0","size":16}'
+python3 tools/glmcp.py log                    # everything BASIC printed
+python3 tools/glmcp.py type '10 FOR I=1 TO 5\r20 PRINT I,I*I\r30 NEXT\rRUN\r'
+python3 tools/glmcp.py log
+python3 tools/glmcp.py screen lcd.png         # LCD console screenshot
+python3 tools/glmcp.py type '\x03'            # control-C (python escapes are not interpreted; use a script)
+python3 tools/glmcp.py call get_uart_status
+python3 tools/glmcp.py call read_memory '{"area":0,"offset":"00B0","size":16}'
 ```
 
 ### LOAD and SAVE in the emulator
 
 ```bash
-python3 tools/lynx/glmcp.py type '10 PRINT "HI"\r'
-python3 tools/lynx/glmcp.py save hi.tap       # types SAVE, takes the tape from the UART trace
-python3 tools/lynx/glmcp.py type 'NEW\r'
-python3 tools/lynx/glmcp.py load hi.tap       # types LOAD, plays the tape as serial input
+python3 tools/glmcp.py type '10 PRINT "HI"\r'
+python3 tools/glmcp.py save hi.tap       # types SAVE, takes the tape from the UART trace
+python3 tools/glmcp.py type 'NEW\r'
+python3 tools/glmcp.py load hi.tap       # types LOAD, plays the tape as serial input
 ```
 
 `save` turns on the `mikey.uart.transfers` trace while BASIC sends and
@@ -115,56 +115,118 @@ What was verified this way (Gearlynx 1.2.40):
   from the `cpu.instructions` trace), against 1144 µs per character at 9615
   baud
 
-### Gearlynx on your host machine, client in the dev container
+### Gearlynx on the PC, project in the dev container
 
-You can run the Gearlynx GUI on the host (to watch the LCD and use the
-debugger windows) and drive it from the container. Two rules of the
-Gearlynx HTTP transport matter:
+Run the Gearlynx window on the PC, to see and play, and send programs to it
+from the dev container. This is for Docker Desktop, tested on Windows; for
+other setups see [below](#other-networks).
 
-- a non-loopback bind address requires a bearer token in the environment
-  variable `GEARLYNX_MCP_HTTP_TOKEN` (the server refuses to start without it);
-- the HTTP `Host` header must be the numeric `ip:port` the connection
-  arrives on. Host names such as `host.docker.internal` are rejected (403),
-  so use the host's IP address in the URL.
+**1. On the PC, once.** Download
+[Gearlynx](https://github.com/drhelius/Gearlynx/releases) and start it.
 
-On the host (replace `192.168.1.20` with the host's LAN IP, found with
-`ipconfig` / `ip addr` / `ifconfig`):
+- **Emulator > BIOS > Load BIOS...**: choose the Lynx boot ROM,
+  `LYNXBOOT.IMG`.
+- **Emulator > Pause When Inactive**: switch it off. Older versions (seen in
+  1.2.34, not in 1.2.40) otherwise stop as soon as another window is active,
+  in the middle of a transfer too.
 
-```bash
-# Windows PowerShell:  $env:GEARLYNX_MCP_HTTP_TOKEN="choose-a-secret"
-export GEARLYNX_MCP_HTTP_TOKEN=choose-a-secret
-gearlynx --mcp-http --mcp-http-address 192.168.1.20 path\to\build\basic.lnx
+**2. On the PC, start BASIC** with the MCP server, in the project directory:
+
+```powershell
+C:\Gearlynx\Gearlynx.exe --mcp-http build\basic.lnx
 ```
 
-Allow the firewall prompt for port 7777 (Windows asks on first start; on
-Linux open the port with `ufw allow 7777/tcp` or similar). Load the boot
-ROM through the GUI once; the ROM path on the command line is a *host*
-path — `glmcp.py boot` cannot load container files into a host emulator.
+`basic.sym` must be next to `basic.lnx` and have the same name: the loader
+finds BASIC's input buffer with it. For a renamed cartridge copy the symbols of
+the same build along (`copy build\basic.sym build\basic-1.0.sym`), or give them
+as second argument: `... build\basic-1.0.lnx build\basic.sym`.
+
+**3. In the dev container, connect:**
+
+```bash
+export GEARLYNX_MCP=http://host.docker.internal:7777/mcp
+export GEARLYNX_MCP_HOST=127.0.0.1:7777
+python3 tools/glmcp.py call debug_continue
+```
+
+Docker Desktop passes the connection on to the PC's own `127.0.0.1`, so no
+published port, token or firewall rule is needed. The second line is: Gearlynx
+only accepts the address it listens on as HTTP `Host`. `debug_continue` starts
+the emulation, which waits at power-on when the MCP server is on (**F5** in the
+Gearlynx window does the same).
+
+**4. Send a game** when BASIC shows `OK`, after about 10 seconds:
+
+```bash
+python3 tools/glmcp.py load games/deadcenter.tap     # or games/meteor.tap
+python3 tools/glmcp.py type 'RUN\r'
+```
+
+`load` types `LOAD` itself. The title screen appears about 8 seconds after
+`RUN`. To send another game, press B on the title screen first: that quits to
+`OK`.
+
+**5. Play** in the Gearlynx window (click it first):
+
+| Lynx | Default key |
+| --- | --- |
+| D-pad | arrow keys |
+| A, B | Z, X |
+| Option 1 (on-screen keyboard, pause) | A |
+
+The PC's keyboard does not type into BASIC. Use the on-screen keyboard, or
+`python3 tools/glmcp.py terminal` in the container (`/quit` ends it). Switch
+**Debug > Enable** off to hide the debugger windows.
+
+If it does not work:
+
+| Message | Cause |
+| --- | --- |
+| `cannot reach ...` | Gearlynx is not running, or without `--mcp-http`, or on another port: the **Debug > MCP Server** menu shows it. Change both variables. |
+| `HTTP 403` | `GEARLYNX_MCP_HOST` is not set, or has another port than Gearlynx |
+| `symbol RxHead not found` | no symbols, see step 2. Or load them now, with the path on the PC: `python3 tools/glmcp.py call load_symbols '{"file_path":"E:\\basic-m6502\\build\\basic.sym"}'` |
+| `serial input not consumed` | BASIC is not at `OK`, or the emulator is paused. After `call debug_continue`, `load` again: if the first transfer stopped half way this one ends it with `ERR`, and the next one works. |
+
+File names in `boot`, `load_media` and `load_symbols` are opened by Gearlynx,
+so on the PC. `glmcp.py boot` therefore does not work from the container;
+the files for `load` and `save` are the container's.
+
+#### Without the container
+
+`glmcp.py` needs only Python, so everything also works on the PC itself, with
+no variables to set:
+
+```powershell
+C:\Gearlynx\Gearlynx.exe --mcp-http
+py tools\glmcp.py boot build\basic.lnx              # also loads LYNXBOOT.IMG
+py tools\glmcp.py load games\deadcenter.tap         # at BASIC's OK
+py tools\glmcp.py type 'RUN\r'
+```
+
+#### Other networks
+
+Without Docker Desktop, for example with plain Docker on Linux or a Gearlynx on
+another machine, the container cannot reach the `127.0.0.1` of Gearlynx. Let it
+listen on the machine's LAN address (here `192.168.1.20`); it then requires a
+token:
+
+```bash
+export GEARLYNX_MCP_HTTP_TOKEN=choose-a-secret
+gearlynx --mcp-http --mcp-http-address 192.168.1.20 build/basic.lnx
+```
 
 In the dev container:
 
 ```bash
 export GEARLYNX_MCP=http://192.168.1.20:7777/mcp
 export GEARLYNX_MCP_TOKEN=choose-a-secret
-python3 tools/lynx/glmcp.py call debug_get_status   # connectivity check
-python3 tools/lynx/glmcp.py terminal                # no ROM argument: it is already loaded
 ```
 
-Error messages from `glmcp.py` tell you which of the two rules was
-violated (401 → token, 403 → Host header; `GEARLYNX_MCP_HOST=ip:port`
-overrides the header if you must connect through a different address).
+Allow port 7777 in the machine's firewall. The token travels in clear text: use
+this on trusted networks only. `HTTP 401` means that the token is wrong.
 
-Notes:
-
-- Docker Desktop (Windows/macOS) containers reach the host's LAN IP
-  directly; plain Docker on Linux does too (containers are NATed onto the
-  host network). `host.docker.internal` would also route to the host but
-  fails the Host header check unless you set `GEARLYNX_MCP_HOST` to the
-  IP Gearlynx actually sees — binding to the LAN IP avoids guessing.
-- GitHub Codespaces run in the cloud and cannot reach your machine; use
-  the headless Gearlynx inside the container there (section above).
-- The token travels in clear text on your LAN; use this on trusted
-  networks only and stop Gearlynx when done.
+GitHub Codespaces run in the cloud and cannot reach your machine; use the
+headless Gearlynx inside the container there (section above).
 
 ### Interactive debugging
 
@@ -201,8 +263,8 @@ Commodore 64. Output is limited by the serial line (≈ 870 characters/s).
 
   ```bash
   pip install pyserial
-  python3 tools/lynx/lynxtape.py -p /dev/ttyUSB0 save hello.tap
-  python3 tools/lynx/lynxtape.py -p /dev/ttyUSB0 load hello.tap
+  python3 tools/lynxtape.py -p /dev/ttyUSB0 save hello.tap
+  python3 tools/lynxtape.py -p /dev/ttyUSB0 load hello.tap
   ```
 
   It types `SAVE`/`LOAD` itself, waits for BASIC's CR LF before sending (the
@@ -216,7 +278,7 @@ port is (Python and pyserial are all it needs):
 
 ```powershell
 py -m pip install pyserial
-py tools\lynx\lynxtape.py -p COM7 load games\meteor.tap
+py tools\lynxtape.py -p COM7 load games\meteor.tap
 ```
 
 or hand the USB adapter to the WSL 2 kernel, which Docker Desktop's

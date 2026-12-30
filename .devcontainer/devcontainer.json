@@ -1,12 +1,16 @@
 // Dev container for the Microsoft BASIC 6502 -> Atari Lynx port.
 // See docs/ for the toolchain description.
 {
-	"name": "BASIC M6502 on the Atari Lynx",
+	"name": "BASIC M6502 - Atari Lynx",
 	"image": "mcr.microsoft.com/devcontainers/base:resolute",
 	"features": {
 		"ghcr.io/devcontainers/features/python:1": {},
-		// vamos runs the original Epyx Amiga tools (HandyAsm, HandyROM) in tools/handy
+		// vamos runs the original Epyx Amiga tools (HandyAsm, HandyROM) of epyx-sdk
 		"./features/vamos": {},
+		// HANDY: and 6502: of an Epyx development Amiga, with asm and handyrom as commands
+		"./features/epyx-sdk": {},
+		// epyx-encrypt adds the encrypted boot header a real Lynx needs
+		"./features/epyx-encryption": {},
 		// Gearlynx emulator with MCP server, used headless for testing the ROM
 		"./features/gearlynx": {
 			"version": "1.2.40"
@@ -20,8 +24,8 @@
 		"--device-cgroup-rule=c 166:* rmw"
 	],
 	"postStartCommand": "for n in 0 1 2 3; do [ -e /dev/ttyUSB$n ] || sudo mknod -m 666 /dev/ttyUSB$n c 188 $n; [ -e /dev/ttyACM$n ] || sudo mknod -m 666 /dev/ttyACM$n c 166 $n; done",
-	// py65 is used by tools/lynx/simbasic.py to validate the translated BASIC,
-	// pyserial by tools/lynx/lynxtape.py (LOAD/SAVE over a real serial port)
+	// py65 is used by tools/simbasic.py to validate the translated BASIC,
+	// pyserial by tools/lynxtape.py (LOAD/SAVE over a real serial port)
 	"postCreateCommand": "python3 -m pip install --break-system-packages --user py65 pyserial",
 	"customizations": {
 		"vscode": {
@@ -33,7 +37,10 @@
 					"*.hsf": "asm6502",
 					"*.asm": "asm6502"
 				}
-			}
+			},
+			"extensions": [
+				"ms-vscode.hexeditor"
+			]
 		}
 	}
 }

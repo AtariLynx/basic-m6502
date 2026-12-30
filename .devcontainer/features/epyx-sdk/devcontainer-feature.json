@@ -1,0 +1,6 @@
+{
+    "id": "epyx-sdk",
+    "version": "1.0.0",
+    "name": "Epyx SDK for the Atari Lynx (Handy)",
+    "description": "Installs the original Amiga tools and 6502 sources with the HANDY: and 6502: assigns of an Epyx development machine, and runs asm, asmstrip and handyrom as normal commands. Needs vamos."
+}

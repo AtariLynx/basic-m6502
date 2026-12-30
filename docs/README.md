@@ -14,7 +14,7 @@ port; a small text console on the LCD mirrors the dialogue.
 | [lynx-driver.md](lynx-driver.md) | The Lynx side: serial driver, LCD console, BASIC I/O hooks, LOAD/SAVE |
 | [cartridge.md](cartridge.md) | ROM layout, Epyx boot block and its encryption, `.lnx` / `.rom` outputs |
 | [handycraft.md](handycraft.md) | Using HandyCraft, the Epyx sprite tool for the Amiga: running it, commands, source output, display emulation |
-| [testing.md](testing.md) | Testing with the py65 simulator, Gearlynx headless over MCP, and on real hardware |
+| [testing.md](testing.md) | Running and testing: the py65 simulator, Gearlynx (headless, or on the PC with programs sent from the dev container), real hardware |
 | [../games/README.md](../games/README.md) | DEAD CENTER and METEOR RUN, games in BASIC: loading and playing them, how they use the hardware |
 | [insights.md](insights.md) | Things learned along the way (hardware quirks, tool quirks, source archaeology) |
 | [future-work.md](future-work.md) | Known limitations and ideas |

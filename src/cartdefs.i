@@ -1,7 +1,8 @@
 * === cartdefs.i ============================================================
 *
-* Cartridge definitions for the BASIC ROM  --  used by HandyAsm, HandyROM and
-* the boot block (boot/boot.src).  Based on 6502:examples/cartdefs.i.
+* Cartridge definitions for the BASIC ROM  --  used by HandyROM (basic.hsf).
+* Based on 6502:examples/cartdefs.i.  epyx-encrypt has its own for the boot
+* block, with the same directory layout.
 *
 * ===========================================================================
 
@@ -22,12 +23,8 @@ ROM_HEADER_SIZE		.EQ	410
 
 ROMFILE_ALIGN		.EQU	1
 
-* 128K cartridge, 256 pages of 512 bytes.  Also used by the boot block build;
-* HandyROM does not know #IFNDEF, so this is the single definition.
+* 128K cartridge, 256 pages of 512 bytes.
 ROMSIZE			.EQU	$100*512
-
-* Colour written to the palette while the boot block runs
-ROM_SCREENBLANK_VALUE	.EQU	$00
 
 ROMPAGECOUNT		.EQU	256
 

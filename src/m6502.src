@@ -2,7 +2,7 @@
 * === m6502.src - Microsoft BASIC M6502 8K VER 1.1, Atari Lynx configuration
 * ===========================================================================
 *
-* GENERATED FILE - DO NOT EDIT.  Produced by tools/lynx/m10toasm.py from the
+* GENERATED FILE - DO NOT EDIT.  Produced by tools/m10toasm.py from the
 * unmodified original m6502.asm (PDP-10 MACRO-10 syntax).  Conditional
 * assembly has been resolved for REALIO=6 (Atari Lynx); comments and labels
 * are those of the original source.  Lynx specific insertions are tagged

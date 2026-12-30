@@ -8,7 +8,7 @@
 * that BASIC's generic "real I/O" configuration (REALIO=6) expects, the
 * "cassette" routines behind LOAD and SAVE, and the glue that starts the
 * interpreter. The build generates the interpreter as a mechanical
-* translation of m6502.asm (see tools/lynx/m10toasm.py); it is included
+* translation of m6502.asm (see tools/m10toasm.py); it is included
 * below in the style of the Handy SDK examples.
 *
 * Memory map
@@ -41,7 +41,7 @@
 
 * Drivers to include: 1 = yes (default), 0 = no.  Set with +DSERIAL=0 etc.; a
 * bare +DSERIAL defines -1, which the check below rejects.  LOAD and SAVE use
-* the serial line, so they are only there with SERIAL.
+* the serial line; without SERIAL they give ?SN ERROR.
 	#IFNDEF SERIAL
 SERIAL		.EQ	1
 	#ENDIF
@@ -97,12 +97,7 @@ TAPE_SYNC	.EQ	$16
 * ROMLOC.  It expects OUTCH, CQINCH, ISCNTC, CZGETL and RAMLOC from us.
 
 		.LIST	OFF
-	#IF SERIAL>0
 		.IN	m6502.src
-	#ENDIF
-	#IF SERIAL<1
-		.IN	m6502-nodisk.src
-	#ENDIF
 		.LIST	ON
 
 * BASIC program text starts on the first page after the interpreter.
@@ -138,11 +133,9 @@ Frames		.DS	1		; incremented by the vertical blank interrupt
 	#IF KEYBOARD>0
 		.IN	drivers/keyboard.var
 	#ENDIF
-	#IF SERIAL>0
 A1L		.DS	2		; CQCOUT/CQCSIN: first and last address
 A2L		.DS	2		; (the Apple II monitor's A1 and A2)
 TapeSum		.DS	1		; record checksum
-	#ENDIF
 
 AutoIdx		.DS	1		; next AutoAnswer character
 
@@ -561,6 +554,11 @@ NmiHandler	RTI
 * ===                    ====================================================
 * ===========================================================================
 
+	#IF SERIAL<1
+* No serial line, no tape: LOAD and SAVE end in BASIC's ?SN ERROR.
+CQCOUT		.EQ	SNERR
+CQCSIN		.EQ	SNERR
+	#ENDIF
 	#IF SERIAL>0
 * BASIC's LOAD and SAVE are the Apple II ones (m6502.src): they call the
 * monitor's cassette routines with an address range in A1L..A2L, first for
@@ -748,7 +746,7 @@ RubBS		.BY	32,8,0
 
 
 	#IF KEYBOARD>0
-		.IN	keyboard.src
+		.IN	drivers/keyboard.src
 	#ENDIF
 	#IF LCD>0
 		.IN	font4x6.src

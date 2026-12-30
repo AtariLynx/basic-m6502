@@ -45,10 +45,6 @@ Things learned while doing the port that are worth keeping.
   writes no bytes. The SDK's `BEGIN_ZPAGE` blocks also contain only `.DS`.
 - **`BUFPAG≠0` needs `STKEND=507`** so the stack does not collide with the
   `BUF-4..BUF-1` bytes `INIT` writes.
-- **LOAD/SAVE do not exist with `DISKO=0`** — the reserved words are not even
-  in the token list (`LOAD` parses as the variable `LO` and gives
-  `?SN ERROR`). The `ADR(511)` placeholders in the dispatch table are inside
-  `IFN DISKO` too.
 - **`DISKO=1` needs a platform.** There is no generic LOAD/SAVE code, and for
   a new `REALIO` value the dispatch table gets both the `LOAD`/`SAVE`
   entries and the two `ADR(511)` placeholders, which misaligns every later
@@ -117,7 +113,8 @@ Things learned while doing the port that are worth keeping.
 - `+DNAME` defines `NAME` as -1, not 1; use `+DNAME=1` for symbols that are
   added or compared in `#IF`. An undefined symbol in `#IF` is an error.
 - HandyROM parses `cartdefs.i` itself and understands `.EQU` lines only.
-- vamos: volumes are `-V name:/path`, `--cwd volume:`; AmigaDOS paths in
+- vamos: volumes are `-V name:/path`, `--cwd volume:`, and `--` ends its own
+  options; AmigaDOS paths in
   `.IN` directives work (`6502:include/harddefs.i`). Interrupt servers are
   never run (hence the HandyAsm patch).
 - Gearlynx MCP over HTTP needs the `MCP-Protocol-Version` header on every

@@ -28,7 +28,7 @@ boot screen is rendered at `$0400`–`$23FF` while the loader runs).
 
 The picture is a 65C02 chip on a circuit board with the title below it.
 `src/title.src` builds it from two files written by [HandyCraft](handycraft.md):
-the palette `src/sprites/bootpal.src` (`P`) and `src/sprites/boottitle.src` (`G`) with
+the palette `src/boot/bootpal.src` (`P`) and `src/boot/boottitle.src` (`G`) with
 three linked sprites:
 
 | Sprite | Content | Position |
@@ -77,11 +77,11 @@ with *Picture → Load*, the chip and the text with *Brush → Load*, then
 yet in Deluxe Paint itself.) [HandyCraft](handycraft.md) turns an edited brush
 into sprite source.
 
-The files were drawn by `tools/lynx/mktitle.py`, which the build no longer
-runs. `python3 tools/lynx/mktitle.py build --iff art/boot` writes them again and
+The files were drawn by `tools/mktitle.py`, which the build no longer
+runs. `python3 tools/mktitle.py build --iff art/boot` writes them again and
 overwrites any changes.
 
-## The Epyx boot block (`src/boot/boot.src`)
+## The Epyx boot block (`boot.src`)
 
 The Mikey boot ROM reads the first bytes of the cartridge, RSA-decrypts them
 with the public key into `$0200`, and jumps there. Epyx's boot block then:
@@ -93,9 +93,10 @@ with the public key into `$0200`, and jumps there. Epyx's boot block then:
 3. clears the palette, loads file 1 and jumps to its load address.
 
 `boot.src` is the original source from `AtariLynx/handy-encryption`
-(release 10-Apr-90), unmodified. It needs three generated includes:
-`romsize.i` (unused now, `ROMSIZE` comes from `cartdefs.i`), `romdir.i`
-(page/offset/dest/size of files 0 and 1) and `checkstring.src` (the hash).
+(release 10-Apr-90), unmodified, and is in
+`.devcontainer/features/epyx-encryption/doit`. It needs three generated
+includes: `romsize.i` (`ROMSIZE`), `romdir.i` (page/offset/dest/size of files 0
+and 1) and `checkstring.src` (the hash).
 It assembles into two frames: `boot.bin` (`$0200`, 150 bytes, 3 RSA blocks)
 and `boot2.bin` (`$0300`, 250 bytes, 5 blocks). Free space is 1 and 6 bytes
 respectively — don't touch it.
@@ -105,33 +106,37 @@ re-encrypted on every build. The check takes a few seconds on the Lynx
 (the title screen is visible meanwhile) — this is the normal cartridge boot
 delay.
 
-## Encryption (`tools/lynx/lynxcrypt.py`, `mklynx.py encrypt`)
+## Encryption (`epyx-encrypt`)
 
-The Amiga kit did this with `buildchk`, `premod`, the RSA program on three
-key diskettes, `postmod` and `buildrom`. All are reimplemented in Python:
+`build.sh` runs `epyx-encrypt build/basic.rom build/basic.lyx`. The command
+comes from the dev container feature `epyx-encryption` and does the steps of
+Epyx's `DOIT` script with the original Amiga programs, under vamos:
 
-| Step | Algorithm |
+| Step | What it does |
 | --- | --- |
-| `checkstring` | S-box driven running sum hash of the ROM (buildchk.c), 16 bytes |
+| `buildchk` | writes `romdir.i` and `checkstring.src`, the S-box driven running sum hash of the ROM (16 bytes) |
+| `asm`, `asmstrip` | assemble `boot.src` and make plain binaries of its two frames |
 | `premod` | each 50 byte plaintext block is difference coded backwards and prefixed with `0x15`; the last plaintext byte must be 0 (the boot ROM's accumulator check) |
-| RSA | `c = m^d mod N`, 51 byte big-endian numbers; `N` is the public modulus used by the Mikey ROM, `e = 3`, `d` is the Epyx private exponent published in handy-encryption |
+| `realbig` | RSA with the three key files: `c = m^d mod N`, 51 byte big-endian numbers; `N` is the public modulus used by the Mikey ROM, `e = 3` |
 | `postmod` | each 51 byte cipher block is byte-reversed; a frame is `256-blocks` followed by the blocks |
 | `buildrom` | frames are written over the start of the ROM |
 
-`python3 tools/lynx/lynxcrypt.py path/to/handy-encryption/example/complete`
-checks every step against the original tool outputs (`input1`, `output1`,
-`boot_enc.raw`, `mandel.rom`) and passes. `mklynx.py encrypt` additionally
-decrypts its own output the way the boot ROM does and asserts the round trip.
+On Epyx's machines `realbig` ran on a separate Amiga, with the key files on
+three diskettes. The command answers its prompts for them.
 
 ## Output files
 
 | File | Format | Use |
 | --- | --- | --- |
 | `build/basic.lnx` | 64 byte `LYNX` header (page size 512, version 1, name "Microsoft BASIC") + encrypted ROM | Gearlynx, Handy, Mednafen, flash cartridges. Boots through the real boot ROM. |
-| `build/basic_enc.rom` | encrypted ROM without header (`.lyx`) | EPROM burning, `RomSplit` |
+| `build/basic.lyx` | encrypted ROM without header | EPROM burning, `RomSplit` |
 | `build/basic.rom` | unencrypted HandyROM image | Howard board / Handebug `CARTLOAD`, HandyROM style development |
 | `build/basic.bin` | HandyAsm `.bin`, blocks at `$0400` and `$1000` | input for HandyROM |
 | `build/basic.sym` | text symbols | auto-loaded by Gearlynx next to `basic.lnx` |
+| `build/handy/basic.sym` | HandyAsm symbols | Handebug |
+
+The [Amiga build](toolchain.md#building-an-unencrypted-rom-on-amigaos) writes
+`basic.rom`, `basic.bin` and HandyAsm's `basic.sym` to `src`.
 
 The `.lnx` header is the one introduced by the Handy emulator: `"LYNX"`,
 `u16 page_size_bank0`, `u16 page_size_bank1`, `u16 version=1`,

@@ -1,6 +1,6 @@
 # HandyCraft
 
-HandyCraft (`tools/handy/handycraft`, version 1.59 of 12 May 1989, by RJ
+HandyCraft (`/opt/epyx/HANDY/handycraft`, version 1.59 of 12 May 1989, by RJ
 Mical) is the Epyx sprite tool. It has two jobs:
 
 1. **Convert artwork**: read an IFF picture drawn on the Amiga and write Lynx
@@ -51,7 +51,7 @@ FS-UAE (*tested*, version 3.2.35):
 
 ```bash
 mkdir -p hd/S hd/art hd/out
-cp tools/handy/handycraft tools/handy/handycraft.config hd/
+cp /opt/epyx/HANDY/handycraft /opt/epyx/HANDY/handycraft.config hd/
 printf 'handycraft\n' > hd/S/Startup-Sequence
 # edit hd/handycraft.config: HOMEPASTE HANDY:art, HOMEWRITE HANDY:out, HOMEWORLD HANDY:art
 fs-uae --amiga-model=A500+ --uae_cpu_speed=max \
@@ -73,7 +73,7 @@ work use a Kickstart ROM: `--kickstart-file=/path/to/kick13.rom`.
 ## Configuration
 
 `HANDY:handycraft.config` is a text file; `;` starts a comment. The `s`
-command loads and saves settings. The copy in `tools/handy` still has the
+command loads and saves settings. The copy in the SDK still has the
 paths of the game *Klax*.
 
 | Setting | Meaning |
@@ -290,8 +290,8 @@ ignores them when they come from HandyCraft (*code*).
 1. Write the source with `w` and include it in your program.
 2. Assemble with HandyAsm.
 3. Download the `.bin` with Handebug (F5) and start it (F1). `Howdebug` is the
-   version for the Howard board, `Mandebug` the one for Mandy/Pinky (*Epyx*,
-   release 1.1).
+   version for the Howard board (not in `epyx-sdk`), `Mandebug` the one for
+   Mandy/Pinky (*Epyx*, release 1.1).
 
 ## All commands
 
@@ -340,6 +340,6 @@ RightAmiga-X clears a text field in a requester.
 
 ## Without HandyCraft
 
-`tools/lynx/mktitle.py` contains a packer for Suzy's sprite format
+`tools/mktitle.py` contains a packer for Suzy's sprite format
 (`write_packed`) and an IFF writer (`write_iff`). It drew the
 [original boot screen](cartridge.md#artwork-for-deluxe-paint) and needs no Amiga.
